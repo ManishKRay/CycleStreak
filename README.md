@@ -1,47 +1,73 @@
 # CycleStreak
 
-**CycleStreak** is a 100% offline Android bankroll compounding & win-streak tracker built with **Kotlin**, **Jetpack Compose**, **Material Design 3**, and **Room SQLite**.
+**CycleStreak** is a 100% offline Android bankroll compounding & win-streak tracker built with **Kotlin**, **Jetpack Compose**, **Material Design 3**, and **Room SQLite** — supporting **Android 7.0 (API 24) through Android 16 (API 36+)** with instant dark launch and zero cloud/sign-in requirements.
 
 ---
 
 ## Features
 
-- **52-Week / 365-Day Compounding Engine**: Tracks steady daily percentage targets, play-balance allocation, and automatic final-day cycle catch-up targets.
-- **Split Bust Recovery**: Optional recovery mode (default 7 days, configurable 2–30 days) that evenly divides any busted session's loss across the next N days so recovery stays stress-free.
-- **Editable Bankroll, Play % & Target %**: Edit live or starting bankroll, play %, target %, cycle length, total days, and currency symbol anytime directly from Home or Settings.
-- **Schedule & Session Dates**: Set a Starting Date to compute scheduled dates for every day and cycle, enable per-session Completion Dates, and track remaining sessions for both the active cycle and full challenge.
-- **100% Offline Storage**: Stored locally on-device with Room SQLite — no sign-in or internet connection required.
-- **Offline CSV Import / Export & PDF Reports**:
+- **52-Week / 365-Day Compounding Engine**: Tracks steady daily percentage targets, play-balance allocation, live win streaks, and automatic final-day cycle catch-up targets.
+- **Split Bust Recovery**: Optional recovery mode (default 7 days, configurable 2–30 days) that evenly divides any busted session's loss across the next N days so recovery stays calm and stress-free.
+- **Editable Bankroll, Play % & Target %**: Tap directly on your Bankroll, Play %, or Target % on Home (or edit in Settings) using a unified dark floating dialog with quick presets and live plan impact previews.
+- **Smart Schedule & Multi-Session Same-Day Dates**:
+  - Set a Starting Date to compute scheduled dates for every session and cycle.
+  - Record custom Completion Dates per session and play multiple sessions in a single day (`#1/3`, `#2/3`, `#3/3`) — automatically showing today's completed count and pulling upcoming session dates and your projected finish date forward.
+- **Session Journal (Notes, Mood & Strategy Tags)**:
+  - Log your **Mood** (`Calm`, `Focused`, `Confident`, `Tired`, `Rushed`, `Tilted`), **Strategy & Execution Tags** (`Disciplined`, `A+ Setup`, `Steady Plan`, `Recovery`, `Overplayed`, `Chased Loss`, `FOMO`, `High Volatility`), and optional notes per session.
+  - Review journaled sessions quickly with the **Journal** filter chip in the 365 Tracker, with full round-trip support in CSV exports/imports.
+- **Tilt Guardrail (Daily Bust Cooldown)**:
+  - Set a configurable daily bust limit (`1–4 Busts/day`, default `2`) in Settings.
+  - Displays a cooldown warning banner on Home and prompts a **Take a Break / Log Anyway** confirmation dialog before logging another session once the daily bust limit is reached.
+- **Daily Reminder & Streak Saver Alerts**:
+  - 100% offline daily notifications at your chosen time (with custom time picker & quick presets), automatic reboot rescheduling, and a **Send Test Alert** button.
+  - Automatically skips reminders if you already logged a session today, and highlights active win streaks with priority **Streak Saver** alerts.
+- **Android Home Screen Widget**:
+  - Resizable dark-themed widget showing your live bankroll, net profit %, win streak, sessions remaining, today's completed count, and next Play/Target — updating automatically whenever you log sessions or edit your plan.
+- **Direct Built-In PDF Reader & Offline CSV Import/Export**:
   - Import CycleStreak CSV backups or Google Sheets / Excel tracker CSVs.
-  - Export 365-Day Tracker CSV, 52-Week Cycle Plan CSV, and multi-page PDF performance reports with growth charts.
-  - Built-in offline **PDF Report Reader** under **Settings** with page navigation, zoom, save, and share.
+  - Export 365-Day Tracker CSV (including Mood, Tags & Notes), 52-Week Cycle Plan CSV, and multi-page PDF performance reports with growth charts.
+  - Tap **Export PDF** on Home or **Read PDF** in Settings to open the built-in offline **PDF Report Reader** directly with page navigation, zoom, save, and share.
+- **Fast Launch & Future-Proof Compatibility**:
+  - Dark-themed zero-flash launch (`values-v31` SplashScreen + pre-31 window background), WAL-mode Room SQLite, background Flow calculation, Predictive Back, Edge-to-Edge, adaptive Navigation Rail for tablets/foldables, and zero storage permissions (Storage Access Framework).
 
 ---
 
 ## Tech Stack
 
 - **Language**: Kotlin
-- **UI**: Jetpack Compose + Material 3
+- **UI**: Jetpack Compose + Material Design 3
 - **Architecture**: MVVM (`ViewModel` + `StateFlow`) + pure domain `CompoundingEngine`
-- **Local Persistence**: Room Database (SQLite)
-- **PDF & CSV**: Android native `PdfDocument`, `PdfRenderer`, and Storage Access Framework (zero storage permissions required)
+- **Local Persistence**: Room Database (SQLite WAL mode, safe versioned migrations)
+- **Home Screen Widget**: Native `AppWidgetProvider` + `RemoteViews` (API 24–36+)
+- **Offline Alerts**: `AlarmManager` (`setAndAllowWhileIdle`) + `NotificationCompat` + `BOOT_COMPLETED` rescheduler
+- **PDF & CSV**: Android native `PdfDocument`, `PdfRenderer`, and Storage Access Framework
 
 ---
 
-## Building the Release APK
+## Building & Releasing the APK
+
+### Build Locally
 
 ```bash
 ./gradlew :app:assembleRelease
 ```
 
-The compiled APK will be generated at:
+The compiled APK is generated at:
 `app/build/outputs/apk/release/`
 
-To run unit tests:
+### Run Unit Tests
 
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
+
+### Automated GitHub Release APK
+
+This repository includes `.github/workflows/build-release-apk.yml` (using Node 24 actions and JDK 21):
+
+- **Every push to `main` / `master`** (or manual run from the **Actions** tab) builds an installable APK and uploads it as the **`CycleStreak-APK`** workflow artifact.
+- **Pushing a version tag** (e.g. `git tag v1.0.0 && git push origin v1.0.0`) automatically creates a **GitHub Release** with the compiled APK attached.
+- **Signed Release APK (Optional)**: Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` under **Repository Settings → Secrets and variables → Actions** to sign the Release APK with your own upload keystore; if not set, the workflow automatically decodes `debug.keystore.base64` and builds an installable fallback APK.
 
 ---
 
