@@ -1,0 +1,135 @@
+<resources>
+    <string name="app_name">CycleStreak</string>
+
+    <!-- Navigation -->
+    <string name="nav_overview">Overview</string>
+    <string name="nav_tracker">365 Tracker</string>
+    <string name="nav_plan">Cycle Plan</string>
+    <string name="nav_export_settings">Settings</string>
+
+    <!-- Auth -->
+    <string name="auth_headline">Master Your 7-Day Compounding Streak</string>
+    <string name="auth_subtitle">Track your 365-day bankroll cycle offline, calculate daily 3% targets and Day 7 catch-up goals automatically, and export CSV or PDF reports anytime.</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_feature_offline">Works offline with automatic cloud backup</string>
+    <string name="auth_feature_math">Steady 3% daily + Day 7 catch-up math</string>
+    <string name="auth_feature_export">One-tap CSV &amp; PDF report export</string>
+    <string name="auth_error_generic">Unable to sign in right now. Please try again.</string>
+
+    <!-- Sync & Status -->
+    <string name="status_offline_ready">Offline Ready</string>
+    <string name="status_cloud_synced">Cloud Synced</string>
+    <string name="status_achieved">Achieved</string>
+    <string name="status_pending">Pending</string>
+    <string name="outcome_win">Win</string>
+    <string name="outcome_busted">Busted</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_sign_out">Sign Out</string>
+
+    <!-- Overview -->
+    <string name="label_current_balance">Current Actual Bankroll</string>
+    <string name="label_cycle_target">Cycle Achieve Target</string>
+    <string name="label_next_play">Next Play Balance</string>
+    <string name="label_next_target">Next Daily Target</string>
+    <string name="label_remaining_cycle">Remaining to Cycle Target</string>
+    <string name="label_win_streak">Win Streak</string>
+    <string name="label_best_streak">Best Streak</string>
+    <string name="label_cycle_status">Cycle Target Status</string>
+    <string name="label_day_catchup_extra">Day %1$d Catch-Up Extra</string>
+    <string name="label_quick_log_title">Log Next Session</string>
+    <string name="label_growth_curve">Compounding Curve</string>
+    <string name="label_current_cycle_strip">Active Cycle Days</string>
+    <string name="label_quick_export">Offline Import &amp; Export</string>
+    <string name="label_export_csv">Export CSV</string>
+    <string name="label_export_pdf">Export PDF</string>
+    <string name="label_import_csv">Import CSV Backup / Sheet</string>
+
+    <!-- Tracker -->
+    <string name="tracker_title">Live Actual Tracker</string>
+    <string name="tracker_jump_active">Jump to Active</string>
+    <string name="filter_all">All</string>
+    <string name="filter_active_cycle">Active Cycle</string>
+    <string name="filter_logged">Logged</string>
+    <string name="filter_wins">Wins</string>
+    <string name="filter_busted">Busted</string>
+    <string name="filter_pending">Pending</string>
+    <string name="day_note_placeholder">Add an optional session note…</string>
+    <string name="day_detail_title">Day %1$d Details</string>
+
+    <!-- Cycle Plan -->
+    <string name="plan_title">52-Week Cycle Plan</string>
+    <string name="plan_subtitle">Steady daily target for early days + final day catch-up extra to hit each compounded cycle target.</string>
+    <string name="col_cycle">Cycle</string>
+    <string name="col_base">Base</string>
+    <string name="col_steady_play">Steady Play</string>
+    <string name="col_steady_target">Steady Target</string>
+    <string name="col_catchup_extra">Catch-Up Extra</string>
+    <string name="col_final_day_target">Final Day Target</string>
+    <string name="col_achieve_target">Achieve Target</string>
+
+    <!-- Settings & Export -->
+    <string name="settings_title">Settings &amp; Export</string>
+    <string name="section_export_center">Offline Import &amp; Export</string>
+    <string name="section_parameters">Bankroll, Play % &amp; Target %</string>
+    <string name="section_bust_recovery">Split Bust Recovery</string>
+    <string name="bust_recovery_desc">If a session gets busted, divide the lost amount evenly across the next days instead of recovering all at once — keeping recovery stress-free.</string>
+    <string name="bust_recovery_days_label">Divide Recovery Over (Days)</string>
+    <string name="section_schedule_dates">Schedule &amp; Session Dates</string>
+    <string name="label_starting_date">Starting Date</string>
+    <string name="label_completion_date_toggle">Session Completion Date</string>
+    <string name="completion_date_desc">Record and display the completion date for each logged session, with custom date selection per day.</string>
+    <string name="label_sessions_remaining">Sessions Remaining</string>
+    <string name="section_local_storage">Offline Device Storage</string>
+    <string name="local_storage_desc">All daily outcomes, streaks, and parameters are saved locally on this device — no sign-in or internet required.</string>
+    <string name="import_csv_title">Import Tracker CSV</string>
+    <string name="import_csv_desc">Restore a CycleStreak backup or import your Google Sheets / Excel tracker CSV</string>
+    <string name="btn_choose_csv">Choose CSV File</string>
+    <string name="export_tracker_csv_title">365-Day Live Tracker (CSV)</string>
+    <string name="export_tracker_csv_desc">All 365 days with outcomes, actual play, balance, gap &amp; streak</string>
+    <string name="export_plan_csv_title">52-Week Cycle Plan (CSV)</string>
+    <string name="export_plan_csv_desc">Full cycle compounding table with catch-up extras</string>
+    <string name="export_report_pdf_title">Bankroll &amp; Streak Report (PDF)</string>
+    <string name="export_report_pdf_desc">Print-ready multi-page summary, growth chart &amp; ledger</string>
+    <string name="btn_save_file">Save File</string>
+    <string name="btn_share">Share</string>
+    <string name="btn_view_pdf">Read PDF</string>
+    <string name="btn_save_pdf">Save PDF</string>
+    <string name="pdf_reader_title">PDF Report Reader</string>
+    <string name="pdf_reader_generating">Rendering PDF report…</string>
+    <string name="pdf_reader_error">Unable to open PDF preview.</string>
+    <string name="param_plan_name">Plan Name</string>
+    <string name="param_currency">Currency Symbol</string>
+    <string name="param_starting_balance">Starting Bankroll</string>
+    <string name="param_daily_target_pct">Target Percentage (%)</string>
+    <string name="param_play_balance_pct">Play Percentage (%)</string>
+    <string name="param_cycle_days">Cycle Days</string>
+    <string name="param_total_days">Total Challenge Days</string>
+    <string name="btn_save_parameters">Save Bankroll &amp; Percentages</string>
+    <string name="btn_reset_defaults" formatted="false">Reset Defaults (₹500 / 3% / 6%)</string>
+    <string name="btn_clear_all_logs">Clear All Logged Days</string>
+    <string name="confirm_clear_title">Clear All Logged Days?</string>
+    <string name="confirm_clear_message">This removes all Win and Busted outcomes and resets your streak to 0. Your plan parameters will remain unchanged.</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_app_logo">CycleStreak emblem</string>
+    <string name="cd_streak_flame">Win streak flame</string>
+    <string name="cd_sync_status">Offline storage indicator</string>
+    <string name="cd_win_icon">Win outcome</string>
+    <string name="cd_busted_icon">Busted outcome</string>
+    <string name="cd_export_icon">Export document</string>
+    <string name="cd_import_icon">Import CSV file</string>
+    <string name="cd_note_icon">Edit session note</string>
+    <string name="cd_edit_params">Edit balance and percentages</string>
+    <string name="cd_close_pdf">Close PDF reader</string>
+    <string name="cd_zoom_in">Zoom in PDF</string>
+    <string name="cd_zoom_out">Zoom out PDF</string>
+    <string name="cd_prev_page">Previous PDF page</string>
+    <string name="cd_next_page">Next PDF page</string>
+    <string name="cd_social_github">Open ManishKRay on GitHub</string>
+    <string name="cd_social_instagram">Open imanishkray on Instagram</string>
+    <string name="cd_social_facebook">Open imanishkray on Facebook</string>
+</resources>

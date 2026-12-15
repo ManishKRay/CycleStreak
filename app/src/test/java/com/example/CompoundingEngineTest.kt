@@ -1,0 +1,276 @@
+package com.example
+
+import com.example.data.ExportManager
+import com.example.domain.CompoundingEngine
+import com.example.domain.CurrencyFormatter
+import com.example.domain.DateFormatter
+import com.example.domain.DayOutcome
+import com.example.domain.LoggedDayInput
+import com.example.domain.PlanConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CompoundingEngineTest {
+
+    @Test
+    fun matchesSpreadsheet52WeekCyclePlanExactValues() {
+        val result = CompoundingEngine.calculate(PlanConfig(), emptyMap())
+
+        assertEquals(53, result.cyclePlanRows.size)
+
+        // Cycle 1: Base ₹500.00, Play ₹30.00, Daily ₹15.00, Extra ₹9.94, Day7 Total ₹24.94, Achieve ₹614.94
+        val c1 = result.cyclePlanRows[0]
+        assertEquals(500.00, c1.cycleBaseBalance, 0.01)
+        assertEquals(30.00, c1.steadyPlay, 0.01)
+        assertEquals(15.00, c1.steadyDailyTarget, 0.01)
+        assertEquals(9.94, c1.catchUpExtra, 0.01)
+        assertEquals(24.94, c1.finalDayTotalTarget, 0.01)
+        assertEquals(614.94, c1.cycleAchieveTarget, 0.01)
+
+        // Cycle 2: Base ₹614.94, Play ₹36.90, Daily ₹18.45, Extra ₹12.22, Day7 Total ₹30.67, Achieve ₹756.29
+        val c2 = result.cyclePlanRows[1]
+        assertEquals(614.94, c2.cycleBaseBalance, 0.01)
+        assertEquals(36.90, c2.steadyPlay, 0.01)
+        assertEquals(18.45, c2.steadyDailyTarget, 0.01)
+        assertEquals(12.22, c2.catchUpExtra, 0.01)
+        assertEquals(30.67, c2.finalDayTotalTarget, 0.01)
+        assertEquals(756.29, c2.cycleAchieveTarget, 0.01)
+
+        // Cycle 52 & 53 matching spreadsheet end rows
+        val c52 = result.cyclePlanRows[51]
+        assertEquals(19_136_355.22, c52.cycleBaseBalance, 0.05)
+        assertEquals(23_535_303.17, c52.cycleAchieveTarget, 0.05)
+
+        val c53 = result.cyclePlanRows[52]
+        assertEquals(23_535_303.17, c53.cycleBaseBalance, 0.05)
+        assertEquals(28_945_454.28, c53.cycleAchieveTarget, 0.10)
+    }
+
+    @Test
+    fun matchesSpreadsheetDay1WinAndDay2PreviewAndBustedStreakReset() {
+        // Day 1 WIN matches user's CSV row 1 & row 2 preview
+        val afterDay1 = CompoundingEngine.calculate(
+            PlanConfig(),
+            mapOf(1 to LoggedDayInput(1, DayOutcome.WIN))
+        )
+
+        assertEquals(515.00, afterDay1.summary.currentActualBalance, 0.01)
+        assertEquals(614.94, afterDay1.summary.currentCycleAchieveTarget, 0.01)
+        assertEquals(30.90, afterDay1.summary.nextPlayBalance, 0.01)
+        assertEquals(15.45, afterDay1.summary.nextDailyTarget, 0.01)
+        assertEquals(99.94, afterDay1.summary.remainingToCycleTarget, 0.01)
+        assertEquals(1, afterDay1.summary.currentWinStreak)
+        assertEquals(1, afterDay1.summary.bestWinStreak)
+        assertEquals(364, afterDay1.summary.sessionsRemaining)
+        assertEquals(6, afterDay1.summary.cycleSessionsRemaining)
+        assertFalse(afterDay1.summary.cycleTargetAchieved)
+
+        val day2Preview = afterDay1.dailyRows[1]
+        assertTrue(day2Preview.isNextActiveDay)
+        assertEquals(30.90, day2Preview.actualPlay!!, 0.01)
+        assertEquals(15.45, day2Preview.actualTarget!!, 0.01)
+
+        // Day 2 BUSTED loses 6% actual play (₹30.90) -> balance ₹484.10, streak resets to 0, best remains 1
+        val afterDay2 = CompoundingEngine.calculate(
+            PlanConfig(),
+            mapOf(
+                1 to LoggedDayInput(1, DayOutcome.WIN),
+                2 to LoggedDayInput(2, DayOutcome.BUSTED)
+            )
+        )
+        assertEquals(484.10, afterDay2.summary.currentActualBalance, 0.01)
+        assertEquals(0, afterDay2.summary.currentWinStreak)
+        assertEquals(1, afterDay2.summary.bestWinStreak)
+        assertEquals(1, afterDay2.summary.winsCount)
+        assertEquals(1, afterDay2.summary.bustedCount)
+        assertEquals(363, afterDay2.summary.sessionsRemaining)
+        assertEquals(5, afterDay2.summary.cycleSessionsRemaining)
+
+        // Verify CSV builders include expected headers & values
+        val trackerCsv = ExportManager.buildTrackerCsv(afterDay1)
+        assertTrue(trackerCsv.contains("C1 - D1"))
+        assertTrue(trackerCsv.contains("₹515.00"))
+        assertTrue(trackerCsv.contains("Win"))
+
+        val planCsv = ExportManager.buildCyclePlanCsv(afterDay1)
+        assertTrue(planCsv.contains("₹614.94"))
+        assertTrue(planCsv.contains("₹9.94"))
+    }
+
+    @Test
+    fun supportsCustomBalanceAndCustomPercentagesPerPlanAndPerDay() {
+        val customConfig = PlanConfig(
+            currencySymbol = "$",
+            startingBalance = 2500.0,
+            dailyTargetPct = 2.25,
+            playBalancePct = 12.5,
+            cycleDays = 10,
+            totalDays = 100
+        )
+
+        val result = CompoundingEngine.calculate(
+            customConfig,
+            mapOf(
+                // Day 1: custom 5% win instead of 2.25% -> $2500 + $125 = $2625
+                1 to LoggedDayInput(1, DayOutcome.WIN, customPct = 5.0),
+                // Day 2: direct custom closing balance override (e.g. deposit/adjustment) -> $3000
+                2 to LoggedDayInput(2, DayOutcome.WIN, customBalance = 3000.0),
+                // Day 3: custom 2% busted loss instead of 12.5% -> $3000 - $60 = $2940
+                3 to LoggedDayInput(3, DayOutcome.BUSTED, customPct = 2.0)
+            )
+        )
+
+        assertEquals(10, result.cyclePlanRows.size)
+        assertEquals(2625.00, result.dailyRows[0].actualBalance!!, 0.01)
+        assertEquals(3000.00, result.dailyRows[1].actualBalance!!, 0.01)
+        assertEquals(2940.00, result.dailyRows[2].actualBalance!!, 0.01)
+        assertEquals(2940.00, result.summary.currentActualBalance, 0.01)
+        // Next play & base target scale off live $2940 balance, plus 7-day split recovery of $60 loss ($8.57/day)
+        assertEquals(367.50, result.summary.nextPlayBalance, 0.01)
+        assertEquals(66.15, result.summary.nextBaseDailyTarget, 0.01)
+        assertEquals(60.0 / 7.0, result.summary.nextRecoveryAdd, 0.01)
+        assertEquals(66.15 + (60.0 / 7.0), result.summary.nextDailyTarget, 0.01)
+        assertEquals(97, result.summary.sessionsRemaining)
+        assertEquals(7, result.summary.cycleSessionsRemaining)
+
+        // Formatting checks
+        assertEquals("3.0%", CurrencyFormatter.formatPercent(3.0))
+        assertEquals("2.25%", CurrencyFormatter.formatPercent(2.25))
+        assertEquals("500", CurrencyFormatter.formatEditableNumber(500.0))
+        assertEquals("2.25", CurrencyFormatter.formatEditableNumber(2.25))
+    }
+
+    @Test
+    fun splitsBustLossAcrossNextSevenDaysAndTracksDatesAndSessionsRemaining() {
+        val startMillis = DateFormatter.parseDateMillis("2026-12-15")!!
+        val doneDay1Millis = DateFormatter.parseDateMillis("2026-12-15")!!
+
+        // 1. Enabled (default 7 days): Day 1 BUSTED loses ₹30 -> ₹30 / 7 = ₹4.2857/day over Days 2..8
+        val enabledConfig = PlanConfig(
+            startingBalance = 500.0,
+            dailyTargetPct = 3.0,
+            playBalancePct = 6.0,
+            cycleDays = 7,
+            totalDays = 365,
+            bustRecoveryEnabled = true,
+            bustRecoveryDays = 7,
+            startDateMillis = startMillis,
+            completionDateEnabled = true
+        )
+        val afterBust = CompoundingEngine.calculate(
+            enabledConfig,
+            mapOf(1 to LoggedDayInput(1, DayOutcome.BUSTED, completedDateMillis = doneDay1Millis))
+        )
+        assertEquals(470.00, afterBust.summary.currentActualBalance, 0.01)
+        assertEquals(30.00, afterBust.summary.activeRecoveryPool, 0.01)
+        assertEquals(7, afterBust.summary.recoveryDaysRemaining)
+        assertEquals(30.0 / 7.0, afterBust.summary.nextRecoveryAdd, 0.01)
+        assertEquals(14.10, afterBust.summary.nextBaseDailyTarget, 0.01)
+        assertEquals(14.10 + 30.0 / 7.0, afterBust.summary.nextDailyTarget, 0.01)
+
+        // Verify scheduled dates & completion date
+        assertEquals("2026-12-15", DateFormatter.formatIso(afterBust.dailyRows[0].scheduledDateMillis))
+        assertEquals("2026-12-21", DateFormatter.formatIso(afterBust.dailyRows[6].scheduledDateMillis))
+        assertEquals("2027-12-14", DateFormatter.formatIso(afterBust.summary.challengeEndDateMillis))
+        assertEquals(doneDay1Millis, afterBust.dailyRows[0].completedDateMillis)
+        assertEquals(364, afterBust.summary.sessionsRemaining)
+        assertEquals(6, afterBust.summary.cycleSessionsRemaining)
+
+        // After 7 consecutive WIN sessions (Days 2..8), recovery pool is fully cleared
+        val afterRecovery = CompoundingEngine.calculate(
+            enabledConfig,
+            buildMap {
+                put(1, LoggedDayInput(1, DayOutcome.BUSTED, completedDateMillis = doneDay1Millis))
+                for (day in 2..8) {
+                    put(day, LoggedDayInput(day, DayOutcome.WIN))
+                }
+            }
+        )
+        assertEquals(0.0, afterRecovery.summary.activeRecoveryPool, 0.01)
+        assertEquals(0, afterRecovery.summary.recoveryDaysRemaining)
+        assertEquals(0.0, afterRecovery.summary.nextRecoveryAdd, 0.01)
+        assertEquals(357, afterRecovery.summary.sessionsRemaining)
+        assertEquals(6, afterRecovery.summary.cycleSessionsRemaining) // Cycle 2 Day 1 done -> 6 left
+
+        // 2. Disabled: no recovery slice added
+        val disabledConfig = enabledConfig.copy(bustRecoveryEnabled = false)
+        val afterBustDisabled = CompoundingEngine.calculate(
+            disabledConfig,
+            mapOf(1 to LoggedDayInput(1, DayOutcome.BUSTED))
+        )
+        assertEquals(0.0, afterBustDisabled.summary.activeRecoveryPool, 0.01)
+        assertEquals(0, afterBustDisabled.summary.recoveryDaysRemaining)
+        assertEquals(0.0, afterBustDisabled.summary.nextRecoveryAdd, 0.01)
+        assertEquals(14.10, afterBustDisabled.summary.nextDailyTarget, 0.01)
+    }
+
+    @Test
+    fun parsesExportedCsvAndOriginalSpreadsheetCsvAccurately() {
+        val startMillis = DateFormatter.parseDateMillis("2026-12-15")!!
+        val doneMillis = DateFormatter.parseDateMillis("2026-12-16")!!
+
+        // 1. Round-trip CycleStreak exported CSV
+        val original = CompoundingEngine.calculate(
+            PlanConfig(
+                startingBalance = 1000.0,
+                dailyTargetPct = 3.5,
+                playBalancePct = 6.0,
+                cycleDays = 7,
+                bustRecoveryEnabled = true,
+                bustRecoveryDays = 10,
+                startDateMillis = startMillis,
+                completionDateEnabled = true
+            ),
+            mapOf(
+                1 to LoggedDayInput(1, DayOutcome.WIN, "Clean start", completedDateMillis = doneMillis),
+                2 to LoggedDayInput(2, DayOutcome.BUSTED, "Stop loss hit")
+            )
+        )
+        val csv = ExportManager.buildTrackerCsv(original)
+        val parsedRoundTrip = ExportManager.parseTrackerCsv(csv).getOrThrow()
+        val rtConfig = parsedRoundTrip.planConfig
+        assertNotNull(rtConfig)
+        assertEquals(1000.0, rtConfig!!.startingBalance, 0.01)
+        assertEquals(3.5, rtConfig.dailyTargetPct, 0.01)
+        assertTrue(rtConfig.bustRecoveryEnabled)
+        assertEquals(10, rtConfig.bustRecoveryDays)
+        assertEquals(startMillis, rtConfig.startDateMillis)
+        assertEquals(2, parsedRoundTrip.entries.size)
+        assertEquals(DayOutcome.WIN, parsedRoundTrip.entries[0].outcome)
+        assertEquals("Clean start", parsedRoundTrip.entries[0].note)
+        assertEquals(doneMillis, parsedRoundTrip.entries[0].completedDateMillis)
+        assertEquals(DayOutcome.BUSTED, parsedRoundTrip.entries[1].outcome)
+
+        // 2. Parse user's original Google Sheets CSV format
+        val sheetCsv = """
+            500 INR Bankroll — 7-Day Steady Plan (₹15/Day + Day 7 Extra) & Live Actual Tracker (365 Days),,,,,,,,,,,,,
+            Parameters (Editable),,,Current Actual Balance,,
+            Starting Balance (INR),₹500.00,,₹515.00,,
+            Daily Target %,3.0%,,,,,,,,,,,,
+            Play Balance % (Risk),6.0%,,1 Win / 0 Busted,,
+            Cycle Days,7,,,,,,,,,,,,
+            ,,,,,,,,,,,,,
+            Day #,Cycle Day,Cycle Base,Steady Play (6%),Steady Target (3%),Day 7 Extra Needed,Cycle Achieve Target,Outcome (Win/Busted),Actual Play (6%) [Auto],Actual Target (3%) [Auto],Actual Balance [Auto],Gap to Achieve Target [Auto],Target Achieved [Auto],Win Streak [Auto]
+            1,C1 - D1,₹500.00,₹30.00,₹15.00,₹0.00,₹614.94,Win,₹30.00,₹15.00,₹515.00,+₹99.94,Pending,1
+            2,C1 - D2,₹500.00,₹30.00,₹15.00,₹0.00,₹614.94,,₹30.90,₹15.45,,,,
+            22,C4 - D1,₹930.15,₹55.81,₹27.90,₹0.00,"₹1,143.96",Busted,,,,,,
+        """.trimIndent()
+
+        val parsedSheet = ExportManager.parseTrackerCsv(sheetCsv).getOrThrow()
+        val sheetConfig = parsedSheet.planConfig
+        assertNotNull(sheetConfig)
+        assertEquals(500.0, sheetConfig!!.startingBalance, 0.01)
+        assertEquals("₹", sheetConfig.currencySymbol)
+        assertEquals(3.0, sheetConfig.dailyTargetPct, 0.01)
+        assertEquals(6.0, sheetConfig.playBalancePct, 0.01)
+        assertEquals(7, sheetConfig.cycleDays)
+        assertEquals(2, parsedSheet.entries.size)
+        assertEquals(1, parsedSheet.entries[0].dayNumber)
+        assertEquals(DayOutcome.WIN, parsedSheet.entries[0].outcome)
+        assertEquals(22, parsedSheet.entries[1].dayNumber)
+        assertEquals(DayOutcome.BUSTED, parsedSheet.entries[1].outcome)
+    }
+}

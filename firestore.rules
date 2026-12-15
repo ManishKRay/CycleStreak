@@ -1,0 +1,133 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- HARDENED GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidTrackerPlan(data, userId) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 5 &&
+             data.startingBalance is number && data.startingBalance > 0 && data.startingBalance <= 1000000000 &&
+             data.dailyTargetPct is number && data.dailyTargetPct >= 0.1 && data.dailyTargetPct <= 100 &&
+             data.playBalancePct is number && data.playBalancePct >= 0.1 && data.playBalancePct <= 100 &&
+             data.cycleDays is int && data.cycleDays >= 2 && data.cycleDays <= 30 &&
+             data.totalDays is int && data.totalDays >= 7 && data.totalDays <= 365 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDayEntry(data, userId, entryId) {
+      return data.userId is string &&
+             data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 365 &&
+             entryId == ('day_' + string(data.dayNumber)) &&
+             data.outcome is string && data.outcome.size() >= 3 && data.outcome.size() <= 10 &&
+             data.outcome in ['WIN', 'BUSTED'] &&
+             (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- USER-SCOPED COLLECTIONS ---
+    match /users/{userId}/plans/{planId} {
+      allow get: if isOwner(userId) && isValidId(planId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(planId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'currencySymbol', 'startingBalance',
+                         'dailyTargetPct', 'playBalancePct', 'cycleDays', 'totalDays',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'currencySymbol', 'startingBalance',
+                         'dailyTargetPct', 'playBalancePct', 'cycleDays', 'totalDays',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTrackerPlan(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(planId) &&
+                       isValidTrackerPlan(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update editable plan parameters
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'currencySymbol', 'startingBalance',
+                           'dailyTargetPct', 'playBalancePct', 'cycleDays', 'totalDays',
+                           'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(planId);
+    }
+
+    match /users/{userId}/dayEntries/{entryId} {
+      allow get: if isOwner(userId) && isValidId(entryId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(entryId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'dayNumber', 'outcome', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'dayNumber', 'outcome', 'note', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDayEntry(incoming(), userId, entryId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(entryId) &&
+                       isValidDayEntry(incoming(), userId, entryId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().dayNumber == existing().dayNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update outcome and/or note for the logged day
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'outcome', 'note', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(entryId);
+    }
+  }
+}

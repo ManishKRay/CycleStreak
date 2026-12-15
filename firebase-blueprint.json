@@ -1,0 +1,116 @@
+{
+  "entities": {
+    "TrackerPlan": {
+      "title": "TrackerPlan",
+      "description": "Editable bankroll compounding parameters for a user's 365-day cycle streak plan.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching the parent user document."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display title of the bankroll compounding plan (1-60 characters)."
+        },
+        "currencySymbol": {
+          "type": "string",
+          "description": "Currency symbol used for display and exports (default ₹, 1-5 characters)."
+        },
+        "startingBalance": {
+          "type": "number",
+          "description": "Starting bankroll balance (strictly > 0 and <= 1000000000)."
+        },
+        "dailyTargetPct": {
+          "type": "number",
+          "description": "Daily target percentage (0.1 to 100.0, default 3.0)."
+        },
+        "playBalancePct": {
+          "type": "number",
+          "description": "Play/risk balance percentage per session (0.1 to 100.0, default 6.0)."
+        },
+        "cycleDays": {
+          "type": "integer",
+          "description": "Number of days per compounding cycle (2 to 30, default 7)."
+        },
+        "totalDays": {
+          "type": "integer",
+          "description": "Total number of days tracked in the challenge (7 to 365, default 365)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "currencySymbol",
+        "startingBalance",
+        "dailyTargetPct",
+        "playBalancePct",
+        "cycleDays",
+        "totalDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DayOutcomeEntry": {
+      "title": "DayOutcomeEntry",
+      "description": "Logged daily outcome (WIN or BUSTED) for a specific day in the 365-day tracker.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching the parent user document."
+        },
+        "dayNumber": {
+          "type": "integer",
+          "description": "1-based day index in the tracker (1 to 365)."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["WIN", "BUSTED"],
+          "description": "Result of the day's session."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional short journal note for the day (max 200 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "dayNumber",
+        "outcome",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/TrackerPlan" },
+      "description": "User-scoped editable compounding plan parameters."
+    },
+    "/users/{userId}/dayEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/DayOutcomeEntry" },
+      "description": "User-scoped daily WIN/BUSTED outcome logs keyed deterministically by day_<dayNumber>."
+    }
+  }
+}

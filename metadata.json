@@ -1,0 +1,6 @@
+{
+  "name": "CycleStreak",
+  "description": "365-day bankroll compounding and win streak tracker with 7-day steady cycles, automatic target math, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
