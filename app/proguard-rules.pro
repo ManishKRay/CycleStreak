@@ -1,21 +1,12 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# CycleStreak R8 / ProGuard future-proof release rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve Room entities, DAOs, and generated implementations
+-keep class com.example.data.*Entity { *; }
+-keep class com.example.data.*Dao { *; }
+-keep class com.example.data.TrackerDatabase* { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve domain models & enums used in state and CSV/PDF exports
+-keep class com.example.domain.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve source file & line numbers for clean release diagnostics
+-keepattributes SourceFile,LineNumberTable

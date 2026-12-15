@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
@@ -265,7 +266,10 @@ fun OverviewScreen(
                             )
                             Text(
                                 text = if (nextDay != null) {
-                                    "${DateFormatter.formatShort(summary.nextScheduledDateMillis)} · ${summary.sessionsRemaining} session${if (summary.sessionsRemaining == 1) "" else "s"} remaining"
+                                    val todayPrefix = if (cfg.completionDateEnabled && summary.sessionsCompletedToday > 0) {
+                                        "${summary.sessionsCompletedToday} done today · "
+                                    } else ""
+                                    "${todayPrefix}${DateFormatter.formatCompact(summary.nextScheduledDateMillis)} · ${summary.sessionsRemaining} remaining"
                                 } else {
                                     "All ${cfg.totalDays} sessions completed!"
                                 },
@@ -351,6 +355,43 @@ fun OverviewScreen(
                                         color = MaterialTheme.colorScheme.tertiary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Tilt Guardrail Cooldown Banner (shown when today's bust limit is reached)
+                    if (summary.isTiltGuardrailTriggered) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("overview_tilt_guardrail_banner"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = stringResource(R.string.cd_tilt_guardrail),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Tilt Guardrail Active · ${summary.bustedTodayCount}/${cfg.maxDailyBusts} Busts Today",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        text = "Daily cooldown recommended — step away and let Split Recovery work calmly tomorrow.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.92f)
                                     )
                                 }
                             }

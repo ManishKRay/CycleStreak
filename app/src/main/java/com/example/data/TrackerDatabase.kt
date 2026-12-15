@@ -17,6 +17,8 @@ import com.example.domain.DateFormatter
 import com.example.domain.DayOutcome
 import com.example.domain.LoggedDayInput
 import com.example.domain.PlanConfig
+import com.example.domain.SessionMood
+import com.example.domain.SessionTagPresets
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "tracker_plan")
@@ -33,6 +35,12 @@ data class PlanEntity(
     val bustRecoveryDays: Int = 7,
     val startDateMillis: Long = DateFormatter.todayUtcMidnightMillis(),
     val completionDateEnabled: Boolean = true,
+    val tiltGuardrailEnabled: Boolean = true,
+    val maxDailyBusts: Int = 2,
+    val dailyReminderEnabled: Boolean = false,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
+    val streakSaverEnabled: Boolean = true,
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
     fun toPlanConfig(): PlanConfig = PlanConfig(
@@ -46,7 +54,13 @@ data class PlanEntity(
         bustRecoveryEnabled = bustRecoveryEnabled,
         bustRecoveryDays = bustRecoveryDays.coerceIn(2, 30),
         startDateMillis = if (startDateMillis > 0L) startDateMillis else DateFormatter.todayUtcMidnightMillis(),
-        completionDateEnabled = completionDateEnabled
+        completionDateEnabled = completionDateEnabled,
+        tiltGuardrailEnabled = tiltGuardrailEnabled,
+        maxDailyBusts = maxDailyBusts.coerceIn(1, 5),
+        dailyReminderEnabled = dailyReminderEnabled,
+        reminderHour = reminderHour.coerceIn(0, 23),
+        reminderMinute = reminderMinute.coerceIn(0, 59),
+        streakSaverEnabled = streakSaverEnabled
     )
 
     companion object {
@@ -69,6 +83,12 @@ data class PlanEntity(
                 DateFormatter.todayUtcMidnightMillis()
             },
             completionDateEnabled = config.completionDateEnabled,
+            tiltGuardrailEnabled = config.tiltGuardrailEnabled,
+            maxDailyBusts = config.maxDailyBusts.coerceIn(1, 5),
+            dailyReminderEnabled = config.dailyReminderEnabled,
+            reminderHour = config.reminderHour.coerceIn(0, 23),
+            reminderMinute = config.reminderMinute.coerceIn(0, 59),
+            streakSaverEnabled = config.streakSaverEnabled,
             updatedAtMillis = System.currentTimeMillis()
         )
     }
@@ -79,6 +99,8 @@ data class DayEntryEntity(
     @PrimaryKey val dayNumber: Int,
     val outcome: String,
     val note: String? = null,
+    val mood: String? = null,
+    val tags: String? = null,
     val customPct: Double? = null,
     val customBalance: Double? = null,
     val completedDateMillis: Long? = null,
@@ -91,6 +113,8 @@ data class DayEntryEntity(
             dayNumber = dayNumber,
             outcome = parsed,
             note = note?.takeIf { it.isNotBlank() },
+            mood = SessionMood.fromRaw(mood),
+            tags = SessionTagPresets.parseCsvTags(tags),
             customPct = customPct,
             customBalance = customBalance,
             completedDateMillis = completedDateMillis
@@ -103,11 +127,17 @@ interface TrackerDao {
     @Query("SELECT * FROM tracker_plan WHERE id = 1 LIMIT 1")
     fun observePlan(): Flow<PlanEntity?>
 
+    @Query("SELECT * FROM tracker_plan WHERE id = 1 LIMIT 1")
+    suspend fun getPlanOnce(): PlanEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlan(plan: PlanEntity)
 
     @Query("SELECT * FROM day_entries ORDER BY dayNumber ASC")
     fun observeDayEntries(): Flow<List<DayEntryEntity>>
+
+    @Query("SELECT * FROM day_entries ORDER BY dayNumber ASC")
+    suspend fun getAllDayEntriesOnce(): List<DayEntryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDayEntry(entry: DayEntryEntity)
@@ -135,7 +165,7 @@ interface TrackerDao {
 
 @Database(
     entities = [PlanEntity::class, DayEntryEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class TrackerDatabase : RoomDatabase() {
@@ -162,6 +192,19 @@ abstract class TrackerDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracker_plan ADD COLUMN tiltGuardrailEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE tracker_plan ADD COLUMN maxDailyBusts INTEGER NOT NULL DEFAULT 2")
+                db.execSQL("ALTER TABLE tracker_plan ADD COLUMN dailyReminderEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracker_plan ADD COLUMN reminderHour INTEGER NOT NULL DEFAULT 20")
+                db.execSQL("ALTER TABLE tracker_plan ADD COLUMN reminderMinute INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracker_plan ADD COLUMN streakSaverEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE day_entries ADD COLUMN mood TEXT")
+                db.execSQL("ALTER TABLE day_entries ADD COLUMN tags TEXT")
+            }
+        }
+
         fun getInstance(context: Context): TrackerDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -169,7 +212,9 @@ abstract class TrackerDatabase : RoomDatabase() {
                     TrackerDatabase::class.java,
                     "cyclestreak_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

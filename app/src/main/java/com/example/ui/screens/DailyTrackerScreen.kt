@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,11 +77,18 @@ fun DailyTrackerScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    val journalCount = remember(result.dailyRows) {
+        result.dailyRows.count { it.mood != null || it.tags.isNotEmpty() || !it.note.isNullOrBlank() }
+    }
+
     val filteredRows = remember(result.dailyRows, selectedFilter, selectedCycleFilter, activeCycle) {
         when {
             selectedCycleFilter != null -> result.dailyRows.filter { it.cycleNumber == selectedCycleFilter }
             selectedFilter == TrackerFilter.ACTIVE_CYCLE -> result.dailyRows.filter { it.cycleNumber == activeCycle }
             selectedFilter == TrackerFilter.LOGGED -> result.dailyRows.filter { it.outcome != null }
+            selectedFilter == TrackerFilter.JOURNAL -> result.dailyRows.filter {
+                it.mood != null || it.tags.isNotEmpty() || !it.note.isNullOrBlank()
+            }
             selectedFilter == TrackerFilter.WINS -> result.dailyRows.filter { it.outcome == DayOutcome.WIN }
             selectedFilter == TrackerFilter.BUSTED -> result.dailyRows.filter { it.outcome == DayOutcome.BUSTED }
             selectedFilter == TrackerFilter.PENDING -> result.dailyRows.filter { it.outcome == null }
@@ -110,6 +119,7 @@ fun DailyTrackerScreen(
                 TrackerFilter.ACTIVE_CYCLE to "Cycle $activeCycle",
                 TrackerFilter.ALL to "All ${cfg.totalDays}",
                 TrackerFilter.LOGGED to "Logged (${result.summary.loggedDaysCount})",
+                TrackerFilter.JOURNAL to "Journal ($journalCount)",
                 TrackerFilter.WINS to "Wins (${result.summary.winsCount})",
                 TrackerFilter.BUSTED to "Busted (${result.summary.bustedCount})",
                 TrackerFilter.PENDING to "Pending"
@@ -188,6 +198,7 @@ fun DailyTrackerScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayTrackerCard(
     row: DailyTrackerRow,
@@ -253,13 +264,21 @@ private fun DayTrackerCard(
                         )
                     }
                     Column {
+                        val displayDateMillis = if (showCompletionDate && row.completedDateMillis != null) {
+                            row.completedDateMillis
+                        } else {
+                            row.scheduledDateMillis
+                        }
                         Text(
-                            text = "${row.cycleDayLabel} · ${DateFormatter.formatCompact(row.scheduledDateMillis)}",
+                            text = "${row.cycleDayLabel} · ${DateFormatter.formatCompact(displayDateMillis)}",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         val completedText = if (showCompletionDate && row.completedDateMillis != null) {
-                            "Done ${DateFormatter.formatCompact(row.completedDateMillis)} · "
+                            val sameDayTag = if (row.sameDaySessionCount > 1 && row.sameDaySessionIndex != null) {
+                                " (#${row.sameDaySessionIndex}/${row.sameDaySessionCount})"
+                            } else ""
+                            "Done ${DateFormatter.formatCompact(row.completedDateMillis)}$sameDayTag · "
                         } else ""
                         Text(
                             text = "${completedText}Target: ${CurrencyFormatter.format(row.cycleAchieveTarget, currencySymbol)}",
@@ -331,10 +350,11 @@ private fun DayTrackerCard(
                         onClick = onOpenDetail,
                         modifier = Modifier.size(40.dp)
                     ) {
+                        val hasJournal = row.note != null || row.mood != null || row.tags.isNotEmpty()
                         Icon(
                             imageVector = Icons.Filled.EditNote,
                             contentDescription = stringResource(R.string.cd_note_icon),
-                            tint = if (row.note != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (hasJournal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -407,16 +427,6 @@ private fun DayTrackerCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (achieved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (!row.note.isNullOrBlank()) {
-                        Text(
-                            text = row.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                    }
                 }
             } else if (row.recoveryAdd > 0.004 && row.recoveryDayIndex != null && row.recoveryTotalDays != null) {
                 Text(
@@ -430,6 +440,57 @@ private fun DayTrackerCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
+            }
+
+            // Mood, Strategy Tags & Session Note Preview
+            if (row.mood != null || row.tags.isNotEmpty() || !row.note.isNullOrBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (row.mood != null || row.tags.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (row.mood != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "Mood: ${row.mood.label}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            row.tags.forEach { tag ->
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Text(
+                                        text = "#$tag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (!row.note.isNullOrBlank()) {
+                        Text(
+                            text = row.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             // Win / Busted Quick Action Buttons

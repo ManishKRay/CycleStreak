@@ -7,6 +7,8 @@ import com.example.domain.DateFormatter
 import com.example.domain.DayOutcome
 import com.example.domain.LoggedDayInput
 import com.example.domain.PlanConfig
+import com.example.domain.SessionMood
+import com.example.notifications.ReminderScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -208,6 +210,51 @@ class CompoundingEngineTest {
     }
 
     @Test
+    fun handlesMultipleSessionsCompletedInSingleDayAccurately() {
+        val dec15 = DateFormatter.parseDateMillis("2026-12-15")!!
+        val config = PlanConfig(
+            startingBalance = 500.0,
+            dailyTargetPct = 3.0,
+            playBalancePct = 6.0,
+            cycleDays = 7,
+            totalDays = 365,
+            startDateMillis = dec15,
+            completionDateEnabled = true
+        )
+
+        // 3 sessions all completed on 2026-12-15
+        val res = CompoundingEngine.calculate(
+            config,
+            mapOf(
+                1 to LoggedDayInput(1, DayOutcome.WIN, completedDateMillis = dec15),
+                2 to LoggedDayInput(2, DayOutcome.WIN, completedDateMillis = dec15),
+                3 to LoggedDayInput(3, DayOutcome.WIN, completedDateMillis = dec15)
+            )
+        )
+
+        // Completed rows all show 2026-12-15 with same-day index 1/3, 2/3, 3/3
+        assertEquals("2026-12-15", DateFormatter.formatIso(res.dailyRows[0].scheduledDateMillis))
+        assertEquals(1, res.dailyRows[0].sameDaySessionIndex)
+        assertEquals(3, res.dailyRows[0].sameDaySessionCount)
+
+        assertEquals("2026-12-15", DateFormatter.formatIso(res.dailyRows[1].scheduledDateMillis))
+        assertEquals(2, res.dailyRows[1].sameDaySessionIndex)
+        assertEquals(3, res.dailyRows[1].sameDaySessionCount)
+
+        assertEquals("2026-12-15", DateFormatter.formatIso(res.dailyRows[2].scheduledDateMillis))
+        assertEquals(3, res.dailyRows[2].sameDaySessionIndex)
+        assertEquals(3, res.dailyRows[2].sameDaySessionCount)
+
+        // Next session (Session 4) smoothly anchors to 2026-12-16 instead of skipping to Dec 18
+        assertEquals("2026-12-16", DateFormatter.formatIso(res.dailyRows[3].scheduledDateMillis))
+        assertEquals("2026-12-16", DateFormatter.formatIso(res.summary.nextScheduledDateMillis))
+        // Cycle 1 end date & Challenge Finish Date both pull forward by 2 days!
+        assertEquals("2026-12-19", DateFormatter.formatIso(res.cyclePlanRows[0].endDateMillis))
+        assertEquals("2027-12-12", DateFormatter.formatIso(res.summary.challengeEndDateMillis))
+        assertEquals(362, res.summary.sessionsRemaining)
+    }
+
+    @Test
     fun parsesExportedCsvAndOriginalSpreadsheetCsvAccurately() {
         val startMillis = DateFormatter.parseDateMillis("2026-12-15")!!
         val doneMillis = DateFormatter.parseDateMillis("2026-12-16")!!
@@ -272,5 +319,82 @@ class CompoundingEngineTest {
         assertEquals(DayOutcome.WIN, parsedSheet.entries[0].outcome)
         assertEquals(22, parsedSheet.entries[1].dayNumber)
         assertEquals(DayOutcome.BUSTED, parsedSheet.entries[1].outcome)
+    }
+
+    @Test
+    fun triggersTiltGuardrailOnDailyBustLimitAndRoundTripsMoodAndTags() {
+        val today = DateFormatter.todayUtcMidnightMillis()
+        val config = PlanConfig(
+            tiltGuardrailEnabled = true,
+            maxDailyBusts = 2,
+            startDateMillis = today
+        )
+
+        // 1 bust today -> guardrail NOT triggered yet
+        val oneBust = CompoundingEngine.calculate(
+            config,
+            mapOf(
+                1 to LoggedDayInput(
+                    dayNumber = 1,
+                    outcome = DayOutcome.BUSTED,
+                    note = "Rushed entry",
+                    mood = SessionMood.RUSHED,
+                    tags = listOf("FOMO", "Overplayed"),
+                    completedDateMillis = today
+                )
+            )
+        )
+        assertEquals(1, oneBust.summary.bustedTodayCount)
+        assertFalse(oneBust.summary.isTiltGuardrailTriggered)
+        assertEquals(SessionMood.RUSHED, oneBust.dailyRows[0].mood)
+        assertEquals(listOf("FOMO", "Overplayed"), oneBust.dailyRows[0].tags)
+
+        // 2 busts today -> Tilt Guardrail triggers
+        val twoBusts = CompoundingEngine.calculate(
+            config,
+            mapOf(
+                1 to LoggedDayInput(
+                    dayNumber = 1,
+                    outcome = DayOutcome.BUSTED,
+                    note = "Rushed entry",
+                    mood = SessionMood.RUSHED,
+                    tags = listOf("FOMO", "Overplayed"),
+                    completedDateMillis = today
+                ),
+                2 to LoggedDayInput(
+                    dayNumber = 2,
+                    outcome = DayOutcome.BUSTED,
+                    note = "Chased loss",
+                    mood = SessionMood.TILTED,
+                    tags = listOf("Chased Loss"),
+                    completedDateMillis = today
+                )
+            )
+        )
+        assertEquals(2, twoBusts.summary.bustedTodayCount)
+        assertTrue(twoBusts.summary.isTiltGuardrailTriggered)
+
+        // Disabled guardrail never triggers
+        val disabled = CompoundingEngine.calculate(
+            config.copy(tiltGuardrailEnabled = false),
+            mapOf(
+                1 to LoggedDayInput(1, DayOutcome.BUSTED, completedDateMillis = today),
+                2 to LoggedDayInput(2, DayOutcome.BUSTED, completedDateMillis = today)
+            )
+        )
+        assertFalse(disabled.summary.isTiltGuardrailTriggered)
+
+        // CSV round-trip preserves Mood & Tags
+        val csv = ExportManager.buildTrackerCsv(twoBusts)
+        val parsed = ExportManager.parseTrackerCsv(csv).getOrThrow()
+        assertEquals(SessionMood.RUSHED, parsed.entries[0].mood)
+        assertEquals(listOf("FOMO", "Overplayed"), parsed.entries[0].tags)
+        assertEquals(SessionMood.TILTED, parsed.entries[1].mood)
+        assertEquals(listOf("Chased Loss"), parsed.entries[1].tags)
+
+        // Reminder time formatting check
+        assertEquals("8:00 PM", ReminderScheduler.formatTime12Hour(20, 0))
+        assertEquals("12:05 AM", ReminderScheduler.formatTime12Hour(0, 5))
+        assertEquals("12:30 PM", ReminderScheduler.formatTime12Hour(12, 30))
     }
 }

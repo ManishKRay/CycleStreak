@@ -17,6 +17,8 @@ import com.example.domain.DateFormatter
 import com.example.domain.DayOutcome
 import com.example.domain.LoggedDayInput
 import com.example.domain.PlanConfig
+import com.example.domain.SessionMood
+import com.example.domain.SessionTagPresets
 import com.example.domain.TrackerCalculationResult
 import java.io.File
 import java.io.FileOutputStream
@@ -86,6 +88,8 @@ object ExportManager {
         var dayCol = -1
         var outcomeCol = -1
         var noteCol = -1
+        var moodCol = -1
+        var tagsCol = -1
         var completedDateCol = -1
 
         val allRows = lines.map { parseCsvLine(it) }
@@ -129,6 +133,8 @@ object ExportManager {
                     dayCol = dIdx
                     outcomeCol = oIdx
                     noteCol = cols.indexOfFirst { it.trim().equals("Note", ignoreCase = true) || it.trim().equals("Notes", ignoreCase = true) }
+                    moodCol = cols.indexOfFirst { it.trim().equals("Mood", ignoreCase = true) }
+                    tagsCol = cols.indexOfFirst { it.trim().equals("Tags", ignoreCase = true) || it.trim().equals("Strategy Tags", ignoreCase = true) }
                     completedDateCol = cols.indexOfFirst { it.contains("Completed Date", ignoreCase = true) }
                 }
             }
@@ -144,6 +150,8 @@ object ExportManager {
                 val rawOutcome = cols.getOrNull(outcomeCol)?.trim().orEmpty()
                 val outcome = DayOutcome.fromRaw(rawOutcome) ?: continue
                 val note = if (noteCol >= 0) cols.getOrNull(noteCol)?.trim()?.takeIf { it.isNotEmpty() }?.take(200) else null
+                val mood = if (moodCol >= 0) SessionMood.fromRaw(cols.getOrNull(moodCol)) else null
+                val tags = if (tagsCol >= 0) SessionTagPresets.parseCsvTags(cols.getOrNull(tagsCol)) else emptyList()
                 val completedMillis = if (completedDateCol >= 0) {
                     DateFormatter.parseDateMillis(cols.getOrNull(completedDateCol))
                 } else null
@@ -152,6 +160,8 @@ object ExportManager {
                         dayNumber = dayNum,
                         outcome = outcome,
                         note = note,
+                        mood = mood,
+                        tags = tags,
                         completedDateMillis = completedMillis
                     )
                 )
@@ -374,6 +384,8 @@ object ExportManager {
                 "Gap to Achieve Target [Auto]",
                 "Target Achieved [Auto]",
                 "Win Streak [Auto]",
+                "Mood",
+                "Tags",
                 "Note"
             )
         )
@@ -411,6 +423,8 @@ object ExportManager {
                     gapStr,
                     achievedStr,
                     row.winStreak?.toString() ?: "",
+                    row.mood?.label ?: "",
+                    row.tags.joinToString(" | "),
                     row.note ?: ""
                 )
             )

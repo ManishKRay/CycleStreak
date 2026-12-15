@@ -132,4 +132,26 @@
     <string name="cd_social_github">Open ManishKRay on GitHub</string>
     <string name="cd_social_instagram">Open imanishkray on Instagram</string>
     <string name="cd_social_facebook">Open imanishkray on Facebook</string>
+    <string name="widget_description">Live bankroll, win streak, next play &amp; target, and sessions remaining</string>
+
+    <!-- Session Mood, Tags & Tilt Guardrail -->
+    <string name="label_session_mood">Session Mood</string>
+    <string name="label_session_tags">Strategy &amp; Execution Tags</string>
+    <string name="section_tilt_guardrail">Tilt Guardrail</string>
+    <string name="tilt_guardrail_desc">Shows a cooldown warning before logging another session once you hit your daily bust limit — helping prevent emotional chasing.</string>
+    <string name="tilt_dialog_title">Tilt Guardrail Warning</string>
+    <string name="tilt_dialog_headline">Daily Bust Limit Reached</string>
+    <string name="tilt_dialog_break">Take a Break</string>
+    <string name="tilt_dialog_proceed">Log Anyway</string>
+    <string name="cd_tilt_guardrail">Tilt guardrail shield</string>
+
+    <!-- Daily Reminder & Streak Saver -->
+    <string name="section_daily_reminder">Daily Reminder &amp; Streak Saver</string>
+    <string name="daily_reminder_desc">Get an offline daily notification at your chosen time if you have not logged a session yet — with priority Streak Saver alerts when an active win streak is on the line.</string>
+    <string name="label_reminder_time">Reminder Time</string>
+    <string name="label_streak_saver_toggle">Streak Saver Alerts</string>
+    <string name="streak_saver_desc">Highlight your active win streak in daily alerts so you never break a streak by forgetting.</string>
+    <string name="btn_test_reminder">Send Test Alert</string>
+    <string name="notification_channel_name">Daily Reminders &amp; Streak Saver</string>
+    <string name="notification_channel_desc">Offline daily session reminders and win-streak protection alerts from CycleStreak</string>
 </resources>

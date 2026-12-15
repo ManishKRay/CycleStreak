@@ -33,7 +33,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -380,3 +383,61 @@ fun CycleDatePickerDialog(
         )
     }
 }
+
+/**
+ * Unified dark floating Time Picker dialog matching CycleDialogCard styling.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CycleTimePickerDialog(
+    title: String,
+    subtitle: String,
+    initialHour: Int,
+    initialMinute: Int,
+    confirmTestTag: String = "confirm_time_picker_button",
+    onDismiss: () -> Unit,
+    onConfirmTime: (hour: Int, minute: Int) -> Unit
+) {
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialHour.coerceIn(0, 23),
+        initialMinute = initialMinute.coerceIn(0, 59),
+        is24Hour = false
+    )
+
+    CycleDialogCard(
+        title = title,
+        subtitle = subtitle,
+        confirmText = "Save Time",
+        confirmTestTag = confirmTestTag,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onConfirmTime(timePickerState.hour, timePickerState.minute)
+        }
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            TimePicker(
+                state = timePickerState,
+                colors = TimePickerDefaults.colors(
+                    clockDialColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    clockDialSelectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                    clockDialUnselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                    selectorColor = MaterialTheme.colorScheme.primary,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    periodSelectorBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    periodSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    periodSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    periodSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+            )
+        }
+    }
+}
+

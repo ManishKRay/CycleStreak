@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,10 +32,14 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Healing
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
@@ -70,8 +80,10 @@ import com.example.domain.CurrencyFormatter
 import com.example.domain.DateFormatter
 import com.example.domain.PlanConfig
 import com.example.domain.TrackerCalculationResult
+import com.example.notifications.ReminderScheduler
 import com.example.ui.components.CycleDatePickerDialog
 import com.example.ui.components.CycleDialogCard
+import com.example.ui.components.CycleTimePickerDialog
 import com.example.ui.theme.NumericFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,6 +99,8 @@ fun SettingsExportScreen(
     onUpdateCurrentBalance: (Double) -> Unit,
     onResetDefaults: () -> Unit,
     onClearAllLogs: () -> Unit,
+    onSendTestReminder: () -> Unit = {},
+    onShowMessage: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -107,9 +121,33 @@ fun SettingsExportScreen(
     var bustRecoveryDaysText by remember(cfg) { mutableStateOf(cfg.bustRecoveryDays.toString()) }
     var startDateMillis by remember(cfg) { mutableStateOf(cfg.startDateMillis) }
     var completionDateEnabled by remember(cfg) { mutableStateOf(cfg.completionDateEnabled) }
+    var tiltGuardrailEnabled by remember(cfg) { mutableStateOf(cfg.tiltGuardrailEnabled) }
+    var dailyReminderEnabled by remember(cfg) { mutableStateOf(cfg.dailyReminderEnabled) }
+    var streakSaverEnabled by remember(cfg) { mutableStateOf(cfg.streakSaverEnabled) }
     var showStartDatePicker by remember { mutableStateOf(false) }
+    var showReminderTimePicker by remember { mutableStateOf(false) }
+    var pendingNotificationAction by remember { mutableStateOf<String?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingNotificationAction
+        pendingNotificationAction = null
+        if (granted) {
+            when (action) {
+                "enable_reminder" -> {
+                    dailyReminderEnabled = true
+                    onSavePlan(cfg.copy(dailyReminderEnabled = true))
+                }
+                "test_reminder" -> onSendTestReminder()
+            }
+        } else {
+            dailyReminderEnabled = false
+            onShowMessage("Notification permission denied. Enable notifications in Android settings for reminders.", true)
+        }
+    }
 
     LaunchedEffect(cfg) {
         validationError = null
@@ -160,6 +198,27 @@ fun SettingsExportScreen(
                 startDateMillis = normalized
                 onSavePlan(cfg.copy(startDateMillis = normalized))
                 showStartDatePicker = false
+            }
+        )
+    }
+
+    if (showReminderTimePicker) {
+        CycleTimePickerDialog(
+            title = stringResource(R.string.label_reminder_time),
+            subtitle = "Choose when CycleStreak sends your offline daily session reminder",
+            initialHour = cfg.reminderHour,
+            initialMinute = cfg.reminderMinute,
+            confirmTestTag = "confirm_reminder_time_button",
+            onDismiss = { showReminderTimePicker = false },
+            onConfirmTime = { hour, minute ->
+                showReminderTimePicker = false
+                onSavePlan(
+                    cfg.copy(
+                        dailyReminderEnabled = dailyReminderEnabled,
+                        reminderHour = hour,
+                        reminderMinute = minute
+                    )
+                )
             }
         )
     }
@@ -415,7 +474,7 @@ fun SettingsExportScreen(
                                 else -> {
                                     validationError = null
                                     onSavePlan(
-                                        PlanConfig(
+                                        cfg.copy(
                                             name = planName.trim(),
                                             currencySymbol = currencySymbol.trim(),
                                             startingBalance = sb,
@@ -747,7 +806,363 @@ fun SettingsExportScreen(
             }
         }
 
-        // 3. Offline CSV Import & CSV / PDF Export Center
+        // 3B. Tilt Guardrail (Daily Bust Cooldown Warning)
+        item(key = "tilt_guardrail_section") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(
+                    1.dp,
+                    if (tiltGuardrailEnabled) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (tiltGuardrailEnabled) MaterialTheme.colorScheme.errorContainer
+                                else MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = stringResource(R.string.cd_tilt_guardrail),
+                                    tint = if (tiltGuardrailEnabled) MaterialTheme.colorScheme.onErrorContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .size(20.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.section_tilt_guardrail),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (tiltGuardrailEnabled) {
+                                        "Active · Warns after ${cfg.maxDailyBusts} bust(s)/day (${summary.bustedTodayCount} today)"
+                                    } else {
+                                        "Disabled · No daily bust cooldown warning"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (tiltGuardrailEnabled) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = tiltGuardrailEnabled,
+                            onCheckedChange = { enabled ->
+                                tiltGuardrailEnabled = enabled
+                                onSavePlan(cfg.copy(tiltGuardrailEnabled = enabled))
+                            },
+                            modifier = Modifier.testTag("tilt_guardrail_switch")
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.tilt_guardrail_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (tiltGuardrailEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Trigger Cooldown After",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(1, 2, 3, 4).forEach { limit ->
+                                    FilterChip(
+                                        selected = cfg.maxDailyBusts == limit,
+                                        onClick = {
+                                            onSavePlan(
+                                                cfg.copy(
+                                                    tiltGuardrailEnabled = true,
+                                                    maxDailyBusts = limit
+                                                )
+                                            )
+                                        },
+                                        label = { Text(if (limit == 1) "1 Bust" else "$limit Busts") },
+                                        modifier = Modifier.testTag("tilt_limit_${limit}_chip")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3C. Daily Reminder & Streak Saver Alerts (100% Offline)
+        item(key = "daily_reminder_section") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(
+                    1.dp,
+                    if (dailyReminderEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (dailyReminderEnabled) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = if (dailyReminderEnabled) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .size(20.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.section_daily_reminder),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (dailyReminderEnabled) {
+                                        "On · Daily at ${ReminderScheduler.formatTime12Hour(cfg.reminderHour, cfg.reminderMinute)}"
+                                    } else {
+                                        "Off · Tap to schedule offline reminders"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (dailyReminderEnabled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = dailyReminderEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    if (ReminderScheduler.hasNotificationPermission(context)) {
+                                        dailyReminderEnabled = true
+                                        onSavePlan(cfg.copy(dailyReminderEnabled = true))
+                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        pendingNotificationAction = "enable_reminder"
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        dailyReminderEnabled = true
+                                        onSavePlan(cfg.copy(dailyReminderEnabled = true))
+                                    }
+                                } else {
+                                    dailyReminderEnabled = false
+                                    onSavePlan(cfg.copy(dailyReminderEnabled = false))
+                                }
+                            },
+                            modifier = Modifier.testTag("daily_reminder_switch")
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.daily_reminder_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (dailyReminderEnabled) {
+                        // Reminder Time Picker Row
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Schedule,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.label_reminder_time),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = ReminderScheduler.formatTime12Hour(cfg.reminderHour, cfg.reminderMinute),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = NumericFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                FilledTonalButton(
+                                    onClick = { showReminderTimePicker = true },
+                                    enabled = !isSaving,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("change_reminder_time_button")
+                                ) {
+                                    Text("Pick Time")
+                                }
+                            }
+                        }
+
+                        // Quick Time Presets
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple(9, 0, "9:00 AM"),
+                                Triple(13, 0, "1:00 PM"),
+                                Triple(18, 0, "6:00 PM"),
+                                Triple(20, 0, "8:00 PM"),
+                                Triple(22, 0, "10:00 PM")
+                            ).forEach { (h, m, label) ->
+                                FilterChip(
+                                    selected = cfg.reminderHour == h && cfg.reminderMinute == m,
+                                    onClick = {
+                                        onSavePlan(
+                                            cfg.copy(
+                                                dailyReminderEnabled = true,
+                                                reminderHour = h,
+                                                reminderMinute = m
+                                            )
+                                        )
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("reminder_preset_${h}")
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        // Streak Saver Toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LocalFireDepartment,
+                                    contentDescription = null,
+                                    tint = if (streakSaverEnabled) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.label_streak_saver_toggle),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.streak_saver_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = streakSaverEnabled,
+                                onCheckedChange = { enabled ->
+                                    streakSaverEnabled = enabled
+                                    onSavePlan(cfg.copy(streakSaverEnabled = enabled))
+                                },
+                                modifier = Modifier.testTag("streak_saver_switch")
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (ReminderScheduler.hasNotificationPermission(context)) {
+                                    onSendTestReminder()
+                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    pendingNotificationAction = "test_reminder"
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onSendTestReminder()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("send_test_reminder_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.btn_test_reminder), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Offline CSV Import & CSV / PDF Export Center
         item(key = "export_section") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(

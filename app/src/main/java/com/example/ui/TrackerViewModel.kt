@@ -9,14 +9,17 @@ import com.example.domain.DateFormatter
 import com.example.domain.DayOutcome
 import com.example.domain.LoggedDayInput
 import com.example.domain.PlanConfig
+import com.example.domain.SessionMood
 import com.example.domain.TrackerCalculationResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -24,6 +27,7 @@ enum class TrackerFilter {
     ACTIVE_CYCLE,
     ALL,
     LOGGED,
+    JOURNAL,
     WINS,
     BUSTED,
     PENDING
@@ -43,7 +47,9 @@ data class FeedbackMessage(
 )
 
 class TrackerViewModel(
-    private val repository: TrackerRepository
+    private val repository: TrackerRepository,
+    private val onWidgetRefresh: () -> Unit = {},
+    private val onReminderSync: (PlanConfig) -> Unit = {}
 ) : ViewModel() {
 
     private val _selectedFilter = MutableStateFlow(TrackerFilter.ACTIVE_CYCLE)
@@ -66,6 +72,7 @@ class TrackerViewModel(
         val calculation = CompoundingEngine.calculate(config, loggedMap)
         TrackerUiState.Ready(calculation = calculation) as TrackerUiState
     }
+        .flowOn(Dispatchers.Default)
         .catch { error ->
             if (error is CancellationException) throw error
             emit(TrackerUiState.Error(error.localizedMessage ?: "Failed to load local tracker data."))
@@ -102,20 +109,22 @@ class TrackerViewModel(
         val ready = uiState.value as? TrackerUiState.Ready
         val existing = ready?.calculation?.dailyRows?.firstOrNull { it.dayNumber == dayNumber }
         val finalNote = note ?: existing?.note
-        val completionEnabled = ready?.calculation?.config?.completionDateEnabled ?: true
-        val completedDate = existing?.completedDateMillis
-            ?: if (completionEnabled) DateFormatter.todayUtcMidnightMillis() else null
+        val completedDate = existing?.completedDateMillis ?: DateFormatter.todayUtcMidnightMillis()
 
         viewModelScope.launch {
             val result = repository.setDayOutcome(
                 dayNumber = dayNumber,
                 outcome = outcome,
                 note = finalNote,
+                mood = existing?.mood,
+                tags = existing?.tags.orEmpty(),
                 customPct = existing?.customPct,
                 customBalance = existing?.customBalance,
                 completedDateMillis = completedDate
             )
-            result.onFailure { err ->
+            result.onSuccess {
+                onWidgetRefresh()
+            }.onFailure { err ->
                 _feedback.value = FeedbackMessage(
                     err.localizedMessage ?: "Could not save Day $dayNumber outcome.",
                     isError = true
@@ -128,6 +137,8 @@ class TrackerViewModel(
         dayNumber: Int,
         outcome: DayOutcome,
         note: String?,
+        mood: SessionMood? = null,
+        tags: List<String> = emptyList(),
         customPct: Double? = null,
         customBalance: Double? = null,
         completedDateMillis: Long? = null
@@ -137,11 +148,14 @@ class TrackerViewModel(
                 dayNumber = dayNumber,
                 outcome = outcome,
                 note = note,
+                mood = mood,
+                tags = tags,
                 customPct = customPct,
                 customBalance = customBalance,
-                completedDateMillis = completedDateMillis
+                completedDateMillis = completedDateMillis ?: DateFormatter.todayUtcMidnightMillis()
             )
             result.onSuccess {
+                onWidgetRefresh()
                 _feedback.value = FeedbackMessage("Day $dayNumber updated.")
             }.onFailure { err ->
                 _feedback.value = FeedbackMessage(
@@ -167,12 +181,15 @@ class TrackerViewModel(
                 dayNumber = lastDayNum,
                 outcome = outcome,
                 note = lastRow.note,
+                mood = lastRow.mood,
+                tags = lastRow.tags,
                 customPct = lastRow.customPct,
                 customBalance = newBalance,
                 completedDateMillis = lastRow.completedDateMillis
             )
             _isSaving.value = false
             res.onSuccess {
+                onWidgetRefresh()
                 _feedback.value = FeedbackMessage("Current bankroll updated on Day $lastDayNum.")
             }.onFailure { err ->
                 _feedback.value = FeedbackMessage(
@@ -187,6 +204,7 @@ class TrackerViewModel(
         viewModelScope.launch {
             val result = repository.clearDayOutcome(dayNumber)
             result.onSuccess {
+                onWidgetRefresh()
                 _feedback.value = FeedbackMessage("Cleared Day $dayNumber.")
             }.onFailure { err ->
                 _feedback.value = FeedbackMessage(
@@ -197,13 +215,15 @@ class TrackerViewModel(
         }
     }
 
-    fun savePlanConfig(config: PlanConfig) {
+    fun savePlanConfig(config: PlanConfig, message: String = "Settings saved offline.") {
         viewModelScope.launch {
             _isSaving.value = true
             val result = repository.savePlan(config)
             _isSaving.value = false
             result.onSuccess {
-                _feedback.value = FeedbackMessage("Settings saved offline.")
+                onWidgetRefresh()
+                onReminderSync(config)
+                _feedback.value = FeedbackMessage(message)
             }.onFailure { err ->
                 _feedback.value = FeedbackMessage(
                     err.localizedMessage ?: "Invalid parameters or save failed.",
@@ -214,7 +234,7 @@ class TrackerViewModel(
     }
 
     fun resetPlanToDefaults() {
-        savePlanConfig(PlanConfig())
+        savePlanConfig(PlanConfig(), message = "Plan reset to defaults.")
     }
 
     fun clearAllLoggedDays() {
@@ -223,6 +243,7 @@ class TrackerViewModel(
             val result = repository.clearAllDayEntries()
             _isSaving.value = false
             result.onSuccess {
+                onWidgetRefresh()
                 _feedback.value = FeedbackMessage("All logged days cleared.")
             }.onFailure { err ->
                 _feedback.value = FeedbackMessage(
@@ -239,6 +260,8 @@ class TrackerViewModel(
             val result = repository.importData(imported.planConfig, imported.entries)
             _isSaving.value = false
             result.onSuccess {
+                onWidgetRefresh()
+                imported.planConfig?.let { onReminderSync(it) }
                 val parts = buildList {
                     if (imported.planConfig != null) add("plan parameters")
                     add("${imported.entries.size} logged day(s)")

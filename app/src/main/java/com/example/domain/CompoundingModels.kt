@@ -10,6 +10,52 @@ enum class DayOutcome(val wireValue: String) {
     }
 }
 
+enum class SessionMood(val wireValue: String, val label: String) {
+    CALM("CALM", "Calm"),
+    FOCUSED("FOCUSED", "Focused"),
+    CONFIDENT("CONFIDENT", "Confident"),
+    TIRED("TIRED", "Tired"),
+    RUSHED("RUSHED", "Rushed"),
+    TILTED("TILTED", "Tilted");
+
+    companion object {
+        fun fromRaw(raw: String?): SessionMood? =
+            entries.firstOrNull {
+                it.wireValue.equals(raw?.trim(), ignoreCase = true) ||
+                    it.label.equals(raw?.trim(), ignoreCase = true)
+            }
+    }
+}
+
+object SessionTagPresets {
+    val all: List<String> = listOf(
+        "Disciplined",
+        "A+ Setup",
+        "Steady Plan",
+        "Recovery",
+        "Overplayed",
+        "Chased Loss",
+        "FOMO",
+        "High Volatility"
+    )
+
+    fun parseCsvTags(raw: String?): List<String> =
+        raw?.split("|", ",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.distinct()
+            ?.take(6)
+            ?: emptyList()
+
+    fun encodeTags(tags: List<String>): String? =
+        tags.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(6)
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("|")
+}
+
 data class PlanConfig(
     val name: String = "500 INR Bankroll",
     val currencySymbol: String = "₹",
@@ -21,7 +67,13 @@ data class PlanConfig(
     val bustRecoveryEnabled: Boolean = true,
     val bustRecoveryDays: Int = 7,
     val startDateMillis: Long = DateFormatter.todayUtcMidnightMillis(),
-    val completionDateEnabled: Boolean = true
+    val completionDateEnabled: Boolean = true,
+    val tiltGuardrailEnabled: Boolean = true,
+    val maxDailyBusts: Int = 2,
+    val dailyReminderEnabled: Boolean = false,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
+    val streakSaverEnabled: Boolean = true
 )
 
 data class CyclePlanRow(
@@ -50,6 +102,8 @@ data class DailyTrackerRow(
     val cycleDayLabel: String,
     val scheduledDateMillis: Long,
     val completedDateMillis: Long? = null,
+    val sameDaySessionIndex: Int? = null,
+    val sameDaySessionCount: Int = 0,
     val cycleBase: Double,
     val steadyPlay: Double,
     val steadyTarget: Double,
@@ -57,6 +111,8 @@ data class DailyTrackerRow(
     val cycleAchieveTarget: Double,
     val outcome: DayOutcome?,
     val note: String?,
+    val mood: SessionMood? = null,
+    val tags: List<String> = emptyList(),
     val customPct: Double? = null,
     val customBalance: Double? = null,
     val recoveryAdd: Double = 0.0,
@@ -95,6 +151,9 @@ data class TrackerSummary(
     val winsCount: Int,
     val bustedCount: Int,
     val loggedDaysCount: Int,
+    val sessionsCompletedToday: Int = 0,
+    val bustedTodayCount: Int = 0,
+    val isTiltGuardrailTriggered: Boolean = false,
     val sessionsRemaining: Int,
     val cycleSessionsRemaining: Int,
     val lastLoggedDayNumber: Int?,

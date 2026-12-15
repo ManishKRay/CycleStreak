@@ -4,6 +4,8 @@ import com.example.domain.DateFormatter
 import com.example.domain.DayOutcome
 import com.example.domain.LoggedDayInput
 import com.example.domain.PlanConfig
+import com.example.domain.SessionMood
+import com.example.domain.SessionTagPresets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -30,6 +32,10 @@ class TrackerRepository(
         require(config.cycleDays in 1..365) { "Cycle days must be between 1 and 365." }
         require(config.totalDays in 1..1000) { "Total days must be between 1 and 1000." }
         require(config.bustRecoveryDays in 2..30) { "Bust recovery split days must be between 2 and 30." }
+        require(config.maxDailyBusts in 1..5) { "Tilt guardrail daily bust limit must be 1–5." }
+        require(config.reminderHour in 0..23 && config.reminderMinute in 0..59) {
+            "Reminder time is invalid."
+        }
 
         dao.upsertPlan(PlanEntity.fromConfig(config))
         Result.success(Unit)
@@ -43,6 +49,8 @@ class TrackerRepository(
         dayNumber: Int,
         outcome: DayOutcome,
         note: String?,
+        mood: SessionMood? = null,
+        tags: List<String> = emptyList(),
         customPct: Double? = null,
         customBalance: Double? = null,
         completedDateMillis: Long? = null
@@ -58,12 +66,15 @@ class TrackerRepository(
             }
         }
         val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+        val encodedTags = SessionTagPresets.encodeTags(tags)
         val normalizedCompleted = completedDateMillis?.let { DateFormatter.normalizeToUtcMidnight(it) }
         dao.upsertDayEntry(
             DayEntryEntity(
                 dayNumber = dayNumber,
                 outcome = outcome.wireValue,
                 note = cleanNote,
+                mood = mood?.wireValue,
+                tags = encodedTags,
                 customPct = customPct,
                 customBalance = customBalance,
                 completedDateMillis = normalizedCompleted,
@@ -109,6 +120,8 @@ class TrackerRepository(
                     dayNumber = input.dayNumber,
                     outcome = input.outcome.wireValue,
                     note = input.note?.trim()?.takeIf { it.isNotEmpty() }?.take(200),
+                    mood = input.mood?.wireValue,
+                    tags = SessionTagPresets.encodeTags(input.tags),
                     customPct = input.customPct,
                     customBalance = input.customBalance,
                     completedDateMillis = input.completedDateMillis?.let {

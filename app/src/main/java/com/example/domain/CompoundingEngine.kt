@@ -17,6 +17,8 @@ data class LoggedDayInput(
     val dayNumber: Int,
     val outcome: DayOutcome,
     val note: String? = null,
+    val mood: SessionMood? = null,
+    val tags: List<String> = emptyList(),
     val customPct: Double? = null,
     val customBalance: Double? = null,
     val completedDateMillis: Long? = null
@@ -141,6 +143,21 @@ object CompoundingEngine {
 
         val highestLoggedDay = loggedByDay.keys.filter { it in 1..safeTotalDays }.maxOrNull() ?: 0
         val nextActiveDay = (1..safeTotalDays).firstOrNull { !loggedByDay.containsKey(it) }
+        val completionDateEnabled = config.completionDateEnabled
+
+        // Pre-count sessions & busts per completion date (for same-day counters & Tilt Guardrail)
+        val completedCountsByDate = mutableMapOf<Long, Int>()
+        val bustedCountsByDate = mutableMapOf<Long, Int>()
+        for (day in 1..safeTotalDays) {
+            val entry = loggedByDay[day] ?: continue
+            val rawDate = entry.completedDateMillis ?: continue
+            val norm = DateFormatter.normalizeToUtcMidnight(rawDate)
+            completedCountsByDate[norm] = (completedCountsByDate[norm] ?: 0) + 1
+            if (entry.outcome == DayOutcome.BUSTED) {
+                bustedCountsByDate[norm] = (bustedCountsByDate[norm] ?: 0) + 1
+            }
+        }
+        val seenCountByDate = mutableMapOf<Long, Int>()
 
         // 2. Walk Day 1..totalDays tracking live balance, split bust recovery, dates, gaps, and win streak
         var runningBalance = safeStart
@@ -149,6 +166,8 @@ object CompoundingEngine {
         var winsCount = 0
         var bustedCount = 0
         var daysAchievedCount = 0
+        var lastCompletedAnchorMillis: Long? = null
+        var unloggedDaysAfterAnchor = 0
 
         // Split bust recovery state (spreads busted loss evenly across next N days)
         var recoveryPoolRemaining = 0.0
@@ -171,10 +190,43 @@ object CompoundingEngine {
             val extra = if (dayInCycle == safeCycleDays) cycleCatchUpExtra[cycleNum] else 0.0
             val achieveTarget = cycleAchieveByIndex[cycleNum]
             val label = "C$cycleNum - D$dayInCycle"
-            val scheduledDate = DateFormatter.addDays(safeStartDateMillis, day - 1)
 
             val logged = loggedByDay[day]
             val isNextDay = (day == nextActiveDay)
+
+            val normalizedCompletedDate = if (logged?.completedDateMillis != null) {
+                DateFormatter.normalizeToUtcMidnight(logged.completedDateMillis)
+            } else {
+                null
+            }
+
+            val scheduledDate = when {
+                completionDateEnabled && logged != null && normalizedCompletedDate != null -> {
+                    lastCompletedAnchorMillis = maxOf(
+                        lastCompletedAnchorMillis ?: normalizedCompletedDate,
+                        normalizedCompletedDate
+                    )
+                    unloggedDaysAfterAnchor = 0
+                    normalizedCompletedDate
+                }
+                completionDateEnabled && logged == null && lastCompletedAnchorMillis != null -> {
+                    unloggedDaysAfterAnchor++
+                    DateFormatter.addDays(lastCompletedAnchorMillis, unloggedDaysAfterAnchor)
+                }
+                else -> DateFormatter.addDays(safeStartDateMillis, day - 1)
+            }
+
+            val sameDayIndex: Int?
+            val sameDayTotal: Int
+            if (completionDateEnabled && normalizedCompletedDate != null) {
+                val nextIdx = (seenCountByDate[normalizedCompletedDate] ?: 0) + 1
+                seenCountByDate[normalizedCompletedDate] = nextIdx
+                sameDayIndex = nextIdx
+                sameDayTotal = completedCountsByDate[normalizedCompletedDate] ?: 1
+            } else {
+                sameDayIndex = null
+                sameDayTotal = 0
+            }
 
             if (logged != null) {
                 val effectivePlayRate = if (logged.outcome == DayOutcome.BUSTED && logged.customPct != null) {
@@ -259,7 +311,9 @@ object CompoundingEngine {
                         dayInCycle = dayInCycle,
                         cycleDayLabel = label,
                         scheduledDateMillis = scheduledDate,
-                        completedDateMillis = logged.completedDateMillis,
+                        completedDateMillis = normalizedCompletedDate,
+                        sameDaySessionIndex = sameDayIndex,
+                        sameDaySessionCount = sameDayTotal,
                         cycleBase = base,
                         steadyPlay = steadyPlay,
                         steadyTarget = steadyTarget,
@@ -267,6 +321,8 @@ object CompoundingEngine {
                         cycleAchieveTarget = achieveTarget,
                         outcome = logged.outcome,
                         note = logged.note,
+                        mood = logged.mood,
+                        tags = logged.tags,
                         customPct = logged.customPct,
                         customBalance = logged.customBalance,
                         recoveryAdd = appliedRecovery,
@@ -388,8 +444,8 @@ object CompoundingEngine {
                     cycleNumber = c,
                     startDay = startDay,
                     endDay = endDay,
-                    startDateMillis = DateFormatter.addDays(safeStartDateMillis, startDay - 1),
-                    endDateMillis = DateFormatter.addDays(safeStartDateMillis, endDay - 1),
+                    startDateMillis = rowsInCycle.first().scheduledDateMillis,
+                    endDateMillis = rowsInCycle.last().scheduledDateMillis,
                     cycleBaseBalance = cycleBaseByIndex[c],
                     steadyPlay = cycleSteadyPlay[c],
                     steadyDailyTarget = cycleSteadyTarget[c],
@@ -436,6 +492,15 @@ object CompoundingEngine {
         val activeCycleLogged = activeCycleRow?.loggedDaysInCycle ?: 0
         val cycleRemainingSessions = max(0, activeCycleTotalDays - activeCycleLogged)
         val totalSessionsRemaining = max(0, safeTotalDays - loggedCount)
+        val todayMillis = DateFormatter.todayUtcMidnightMillis()
+        val sessionsCompletedToday = completedCountsByDate[todayMillis] ?: 0
+        val bustedTodayCount = bustedCountsByDate[todayMillis] ?: 0
+        val safeMaxDailyBusts = config.maxDailyBusts.coerceIn(1, 5)
+        val tiltTriggered = config.tiltGuardrailEnabled && bustedTodayCount >= safeMaxDailyBusts
+        val nextScheduledMillis = dailyRows.getOrNull(activeDayRef - 1)?.scheduledDateMillis
+            ?: DateFormatter.addDays(safeStartDateMillis, activeDayRef - 1)
+        val challengeEndMillis = dailyRows.lastOrNull()?.scheduledDateMillis
+            ?: DateFormatter.addDays(safeStartDateMillis, safeTotalDays - 1)
 
         val summary = TrackerSummary(
             currentActualBalance = runningBalance,
@@ -444,8 +509,8 @@ object CompoundingEngine {
             currentCycleAchieveTarget = currentCycleTarget,
             nextDayNumber = nextActiveDay,
             nextCycleDayLabel = "C$activeCycleNum - D$activeDayInCycle",
-            nextScheduledDateMillis = DateFormatter.addDays(safeStartDateMillis, activeDayRef - 1),
-            challengeEndDateMillis = DateFormatter.addDays(safeStartDateMillis, safeTotalDays - 1),
+            nextScheduledDateMillis = nextScheduledMillis,
+            challengeEndDateMillis = challengeEndMillis,
             nextDayInCycle = activeDayInCycle,
             nextDayCatchUpExtra = if (activeDayInCycle == safeCycleDays) cycleCatchUpExtra[activeCycleNum] else 0.0,
             nextPlayBalance = runningBalance * playRate,
@@ -461,6 +526,9 @@ object CompoundingEngine {
             winsCount = winsCount,
             bustedCount = bustedCount,
             loggedDaysCount = loggedCount,
+            sessionsCompletedToday = sessionsCompletedToday,
+            bustedTodayCount = bustedTodayCount,
+            isTiltGuardrailTriggered = tiltTriggered,
             sessionsRemaining = totalSessionsRemaining,
             cycleSessionsRemaining = cycleRemainingSessions,
             lastLoggedDayNumber = if (highestLoggedDay > 0) highestLoggedDay else null,
@@ -482,7 +550,10 @@ object CompoundingEngine {
                 totalDays = safeTotalDays,
                 bustRecoveryEnabled = recoveryEnabled,
                 bustRecoveryDays = safeRecoveryDays,
-                startDateMillis = safeStartDateMillis
+                startDateMillis = safeStartDateMillis,
+                maxDailyBusts = safeMaxDailyBusts,
+                reminderHour = config.reminderHour.coerceIn(0, 23),
+                reminderMinute = config.reminderMinute.coerceIn(0, 59)
             ),
             summary = summary,
             dailyRows = dailyRows,
