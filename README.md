@@ -65,9 +65,9 @@ The compiled APK is generated at:
 
 This repository includes `.github/workflows/build-release-apk.yml` (using Node 24 actions and JDK 21):
 
-- **Every push to `main` / `master`** (or manual run from the **Actions** tab) builds an installable APK and uploads it as the **`CycleStreak-APK`** workflow artifact.
-- **Pushing a version tag** (e.g. `git tag v1.0.0 && git push origin v1.0.0`) automatically creates a **GitHub Release** with the compiled APK attached.
-- **Signed Release APK (Optional)**: Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` under **Repository Settings → Secrets and variables → Actions** to sign the Release APK with your own upload keystore; if not set, the workflow automatically decodes `debug.keystore.base64` and builds an installable fallback APK.
+- **Every push to `main` / `master`** (or manual run from the **Actions** tab) automatically builds **`CycleStreak-release.apk`**, uploads it as an Actions artifact, and publishes/updates the **`latest`** release on the repository's **Releases** page.
+- **Pushing a version tag** (e.g. `git tag v1.0.0 && git push origin v1.0.0`) publishes a versioned **GitHub Release** with **`CycleStreak-release.apk`** attached.
+- **Custom Signing Keystore (Optional)**: Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` under **Repository Settings → Secrets and variables → Actions** to sign releases with your own upload keystore; otherwise the workflow automatically signs `CycleStreak-release.apk` with the project's default keystore.
 
 ---
 

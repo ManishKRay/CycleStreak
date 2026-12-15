@@ -32,58 +32,91 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare keystores & Gradle wrapper
+      - name: Prepare release signing keystore
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
 
-          # Ensure debug.keystore exists (it is gitignored; decode committed debug.keystore.base64 or generate one)
-          if [ ! -f "$GITHUB_WORKSPACE/debug.keystore" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            echo "use_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            # Derive a consistent upload keystore from committed debug.keystore.base64 (alias -> upload)
             if [ -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
-              tr -d '\r\n' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 --decode > "$GITHUB_WORKSPACE/debug.keystore"
-            else
-              keytool -genkeypair -v \
-                -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+              tr -d '\r\n' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
+              keytool -changealias \
+                -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
                 -storepass android \
                 -alias androiddebugkey \
+                -destalias upload || rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
+            fi
+
+            if [ ! -f "$GITHUB_WORKSPACE/my-upload-key.jks" ]; then
+              keytool -genkeypair -v \
+                -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
+                -storepass android \
+                -alias upload \
                 -keypass android \
                 -keyalg RSA \
                 -keysize 2048 \
                 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+                -dname "CN=CycleStreak,O=ManishKRay,C=IN"
             fi
+            echo "use_secrets=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build signed Release APK
-        if: steps.keystore.outputs.signed == 'true'
+      - name: Build Release APK (custom secrets keystore)
+        if: steps.keystore.outputs.use_secrets == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease
 
-      - name: Build installable APK (fallback when release keystore secrets are not set)
-        if: steps.keystore.outputs.signed != 'true'
-        run: ./gradlew :app:assembleDebug
+      - name: Build Release APK (default signing keystore)
+        if: steps.keystore.outputs.use_secrets != 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: ./gradlew :app:assembleRelease
 
-      - name: Upload APK artifact
+      - name: Stage CycleStreak-release.apk
+        run: |
+          mkdir -p release-apk
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "Release APK not found!" >&2
+            exit 1
+          fi
+          cp "$APK_FILE" release-apk/CycleStreak-release.apk
+          ls -lh release-apk/CycleStreak-release.apk
+
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: CycleStreak-APK
-          path: app/build/outputs/apk/**/*.apk
+          name: CycleStreak-Release-APK
+          path: release-apk/CycleStreak-release.apk
 
-      - name: Publish GitHub Release on version tag
+      - name: Publish Release APK to GitHub Releases (tag)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          files: app/build/outputs/apk/**/*.apk
+          name: "CycleStreak ${{ github.ref_name }}"
+          files: release-apk/CycleStreak-release.apk
           generate_release_notes: true
+          make_latest: "true"
+
+      - name: Publish Release APK to GitHub Releases (latest)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: "CycleStreak Release APK (Latest)"
+          body: "Automated release APK build of **CycleStreak** from `${{ github.ref_name }}` (`${{ github.sha }}`)."
+          files: release-apk/CycleStreak-release.apk
+          make_latest: "true"
