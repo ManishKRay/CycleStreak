@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -82,6 +84,7 @@ private enum class HomeFieldDialog {
     TARGET_PCT
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OverviewScreen(
     result: TrackerCalculationResult,
@@ -249,21 +252,58 @@ fun OverviewScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val sessionTotalBalance = summary.nextPlayBalance + summary.nextDailyTarget
+                    val bankrollAfterWin = summary.currentActualBalance + summary.nextDailyTarget
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Column {
-                            Text(
-                                text = if (nextDay != null) {
-                                    "Day $nextDay · ${summary.nextCycleDayLabel}"
-                                } else {
-                                    "Challenge Completed!"
-                                },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            FlowRow(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (nextDay != null) {
+                                        "Day $nextDay · ${summary.nextCycleDayLabel}"
+                                    } else {
+                                        "Challenge Completed!"
+                                    },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                                if (nextDay != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .testTag("home_day_total_badge")
+                                    ) {
+                                        Text(
+                                            text = "Total Balance ${CurrencyFormatter.format(bankrollAfterWin, sym)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = NumericFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = if (nextDay != null) {
                                     val todayPrefix = if (cfg.completionDateEnabled && summary.sessionsCompletedToday > 0) {
@@ -357,6 +397,73 @@ fun OverviewScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    // Play + Target & Total Balance Line
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_play_target_total_line"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Play ${CurrencyFormatter.format(summary.nextPlayBalance, sym)} + Target ${CurrencyFormatter.format(summary.nextDailyTarget, sym)}",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = NumericFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "= ${CurrencyFormatter.format(sessionTotalBalance, sym)}",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = NumericFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Total Balance (After Win)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = CurrencyFormatter.format(bankrollAfterWin, sym),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = NumericFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -936,11 +1043,21 @@ private fun SingleFieldEditDialog(
                         modifier = Modifier.weight(1f)
                     )
                     DialogImpactPill(
-                        label = "Cycle Goal",
-                        value = CurrencyFormatter.formatCompact(previewCycleAchieve, sym),
+                        label = "Play + Target",
+                        value = CurrencyFormatter.formatCompact(previewPlayAmount + previewTargetAmount, sym),
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Text(
+                    text = "Cycle Goal: ${CurrencyFormatter.format(previewCycleAchieve, sym)} · After Win: ${CurrencyFormatter.format(previewBalance + previewTargetAmount, sym)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = NumericFontFamily,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

@@ -124,6 +124,11 @@ class CycleStreakWidgetProvider : AppWidgetProvider() {
                         R.id.widget_target_value,
                         "+${CurrencyFormatter.format(summary.nextDailyTarget, sym)}"
                     )
+                    val sessionTotal = summary.nextPlayBalance + summary.nextDailyTarget
+                    setTextViewText(
+                        R.id.widget_play_target_total,
+                        "Play ${CurrencyFormatter.format(summary.nextPlayBalance, sym)} + Target ${CurrencyFormatter.format(summary.nextDailyTarget, sym)} = Total ${CurrencyFormatter.format(sessionTotal, sym)}"
+                    )
                     setOnClickPendingIntent(R.id.widget_root, pendingIntent)
                 }
                 appWidgetManager.updateAppWidget(widgetId, views)

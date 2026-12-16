@@ -398,6 +398,38 @@ private fun DayTrackerCard(
                 }
             }
 
+            val cardPlay = row.actualPlay ?: row.steadyPlay
+            val cardTarget = row.actualTarget ?: row.steadyTarget
+            val cardPlayTargetTotal = cardPlay + cardTarget
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Play ${CurrencyFormatter.format(cardPlay, currencySymbol)} + Target ${CurrencyFormatter.format(cardTarget, currencySymbol)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = NumericFontFamily,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Total ${CurrencyFormatter.format(cardPlayTargetTotal, currencySymbol)}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = NumericFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+            }
+
             // Gap & Achieved Status if logged
             if (row.actualBalance != null && row.gapToAchieveTarget != null) {
                 val achieved = row.targetAchieved == true
