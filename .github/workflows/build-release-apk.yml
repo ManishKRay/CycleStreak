@@ -49,57 +49,130 @@ jobs:
           echo "apk_name=CycleStreak-v${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
           echo "Building CycleStreak ${TAG_NAME} (versionCode=${VERSION_CODE}, versionName=${VERSION_NAME})"
 
-      - name: Prepare consistent release signing keystore
-        id: keystore
+      - name: Detect signing keystore source
+        id: sources
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          chmod +x ./gradlew
-
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
-            STORE_PASS="$SECRET_STORE_PASSWORD"
-            echo "use_secrets=true" >> "$GITHUB_OUTPUT"
-            echo "Using repository upload keystore from GitHub Secrets."
+            echo "source=secrets" >> "$GITHUB_OUTPUT"
+          elif [ -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
+            echo "source=debug_b64" >> "$GITHUB_OUTPUT"
+          elif [ -f "$GITHUB_WORKSPACE/debug.keystore" ]; then
+            echo "source=debug_file" >> "$GITHUB_OUTPUT"
           else
-            # Reuse the committed project keystore consistently so every future APK
-            # updates in place over the previous release without package-conflict errors.
-            if [ ! -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
-              echo "ERROR: Neither KEYSTORE_BASE64 secrets nor debug.keystore.base64 is available." >&2
-              echo "Refusing to generate a random throwaway key (would cause package conflicts on update)." >&2
-              exit 1
-            fi
-            tr -d '\r\n' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
-            keytool -changealias \
-              -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-              -storepass android \
-              -alias androiddebugkey \
-              -destalias upload
-            STORE_PASS="android"
-            echo "use_secrets=false" >> "$GITHUB_OUTPUT"
-            echo "Using consistent project keystore (derived from debug.keystore.base64)."
+            echo "source=cache_or_generate" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Restore cached CI signing keystore
+        id: cache_restore
+        if: steps.sources.outputs.source == 'cache_or_generate'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/cyclestreak-signing
+          key: cyclestreak-ci-signing-key-v1
+
+      - name: Prepare consistent release signing keystore
+        id: keystore
+        env:
+          SOURCE: ${{ steps.sources.outputs.source }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          KEYSTORE_OUT="$RUNNER_TEMP/my-upload-key.jks"
+          CACHE_DIR="$RUNNER_TEMP/cyclestreak-signing"
+          CACHE_KEY="$CACHE_DIR/my-upload-key.jks"
+          mkdir -p "$CACHE_DIR"
+
+          case "$SOURCE" in
+            secrets)
+              echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_OUT"
+              STORE_PASS="$SECRET_STORE_PASSWORD"
+              echo "use_secrets=true" >> "$GITHUB_OUTPUT"
+              echo "needs_cache_save=false" >> "$GITHUB_OUTPUT"
+              echo "Using repository upload keystore from GitHub Secrets."
+              ;;
+            debug_b64)
+              tr -d '\r\n' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 --decode > "$KEYSTORE_OUT"
+              if keytool -list -keystore "$KEYSTORE_OUT" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+                keytool -changealias \
+                  -keystore "$KEYSTORE_OUT" \
+                  -storepass android \
+                  -alias androiddebugkey \
+                  -destalias upload
+              fi
+              STORE_PASS="android"
+              echo "use_secrets=false" >> "$GITHUB_OUTPUT"
+              echo "needs_cache_save=false" >> "$GITHUB_OUTPUT"
+              echo "Using consistent project keystore (derived from debug.keystore.base64)."
+              ;;
+            debug_file)
+              cp "$GITHUB_WORKSPACE/debug.keystore" "$KEYSTORE_OUT"
+              if keytool -list -keystore "$KEYSTORE_OUT" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+                keytool -changealias \
+                  -keystore "$KEYSTORE_OUT" \
+                  -storepass android \
+                  -alias androiddebugkey \
+                  -destalias upload
+              fi
+              STORE_PASS="android"
+              echo "use_secrets=false" >> "$GITHUB_OUTPUT"
+              echo "needs_cache_save=false" >> "$GITHUB_OUTPUT"
+              echo "Using consistent project keystore (derived from debug.keystore)."
+              ;;
+            *)
+              if [ -f "$CACHE_KEY" ]; then
+                cp "$CACHE_KEY" "$KEYSTORE_OUT"
+                echo "needs_cache_save=false" >> "$GITHUB_OUTPUT"
+                echo "Reusing cached CI signing keystore (consistent certificate for in-place updates)."
+              else
+                keytool -genkeypair -v \
+                  -keystore "$CACHE_KEY" \
+                  -storepass android \
+                  -alias upload \
+                  -keypass android \
+                  -keyalg RSA \
+                  -keysize 2048 \
+                  -validity 10000 \
+                  -dname "CN=CycleStreak,O=ManishKRay,C=IN"
+                cp "$CACHE_KEY" "$KEYSTORE_OUT"
+                echo "needs_cache_save=true" >> "$GITHUB_OUTPUT"
+                echo "::warning::debug.keystore.base64 and KEYSTORE_BASE64 secrets were not found. Generated and cached a reusable CI keystore so builds succeed and update in place. For a permanent key that never expires, add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in GitHub Secrets (or commit debug.keystore.base64)."
+              fi
+              STORE_PASS="android"
+              echo "use_secrets=false" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
           echo "Signing certificate fingerprint (must stay identical across releases for in-place updates):"
-          keytool -list -v -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" -storepass "$STORE_PASS" -alias upload \
+          keytool -list -v -keystore "$KEYSTORE_OUT" -storepass "$STORE_PASS" -alias upload \
             | grep -E "SHA256:|Owner:|Valid from:" || true
+
+      - name: Save CI signing keystore to Actions cache
+        if: steps.keystore.outputs.needs_cache_save == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/cyclestreak-signing
+          key: cyclestreak-ci-signing-key-v1
 
       - name: Build Release APK (custom secrets keystore)
         if: steps.keystore.outputs.use_secrets == 'true'
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: ./gradlew :app:assembleRelease
 
-      - name: Build Release APK (consistent default keystore)
+      - name: Build Release APK (consistent default/cached keystore)
         if: steps.keystore.outputs.use_secrets != 'true'
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          KEYSTORE_PATH: ${{ runner.temp }}/my-upload-key.jks
           STORE_PASSWORD: android
           KEY_PASSWORD: android
           APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}

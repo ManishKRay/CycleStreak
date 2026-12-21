@@ -66,7 +66,7 @@ The compiled APK is generated at:
 This repository includes `.github/workflows/build-release-apk.yml` (using Node 24 actions and JDK 21):
 
 - **Every push to `main` / `master`** (or manual run from the **Actions** tab) automatically builds a **new versioned APK** (`CycleStreak-v1.1.<run>.apk` with strictly increasing `versionCode`), verifies APK signatures & manifest with `apksigner` / `aapt2`, uploads it as an artifact, and publishes a **separate GitHub Release** — keeping all previous releases intact and downloadable.
-- **In-Place Updates**: The workflow always reuses the same signing keystore (custom `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` GitHub Secrets if configured, otherwise the committed project keystore) so new APKs update cleanly over existing installations without package conflicts or data loss.
+- **In-Place Updates**: The workflow checks signing keys in order — (1) `KEYSTORE_BASE64` / `STORE_PASSWORD` / `KEY_PASSWORD` GitHub Secrets, (2) `debug.keystore.base64` or `debug.keystore` in the repo root, or (3) a reusable signing key cached via `actions/cache@v5` — so new APKs build cleanly and update over existing installations without package conflicts or data loss.
 - **Pushing a version tag** (e.g. `git tag v1.2.0 && git push origin v1.2.0`) publishes a tagged **GitHub Release** with `CycleStreak-v1.2.0.apk` attached.
 
 ---
