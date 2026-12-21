@@ -32,7 +32,24 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare release signing keystore
+      - name: Compute version metadata (strictly increasing for in-place updates)
+        id: version
+        run: |
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_NAME="$GITHUB_REF_NAME"
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+            TAG_NAME="v${VERSION_NAME}"
+          fi
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=CycleStreak-v${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
+          echo "Building CycleStreak ${TAG_NAME} (versionCode=${VERSION_CODE}, versionName=${VERSION_NAME})"
+
+      - name: Prepare consistent release signing keystore
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -43,31 +60,31 @@ jobs:
 
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            STORE_PASS="$SECRET_STORE_PASSWORD"
             echo "use_secrets=true" >> "$GITHUB_OUTPUT"
+            echo "Using repository upload keystore from GitHub Secrets."
           else
-            # Derive a consistent upload keystore from committed debug.keystore.base64 (alias -> upload)
-            if [ -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
-              tr -d '\r\n' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
-              keytool -changealias \
-                -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-                -storepass android \
-                -alias androiddebugkey \
-                -destalias upload || rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
+            # Reuse the committed project keystore consistently so every future APK
+            # updates in place over the previous release without package-conflict errors.
+            if [ ! -f "$GITHUB_WORKSPACE/debug.keystore.base64" ]; then
+              echo "ERROR: Neither KEYSTORE_BASE64 secrets nor debug.keystore.base64 is available." >&2
+              echo "Refusing to generate a random throwaway key (would cause package conflicts on update)." >&2
+              exit 1
             fi
-
-            if [ ! -f "$GITHUB_WORKSPACE/my-upload-key.jks" ]; then
-              keytool -genkeypair -v \
-                -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
-                -storepass android \
-                -alias upload \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=CycleStreak,O=ManishKRay,C=IN"
-            fi
+            tr -d '\r\n' < "$GITHUB_WORKSPACE/debug.keystore.base64" | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            keytool -changealias \
+              -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
+              -storepass android \
+              -alias androiddebugkey \
+              -destalias upload
+            STORE_PASS="android"
             echo "use_secrets=false" >> "$GITHUB_OUTPUT"
+            echo "Using consistent project keystore (derived from debug.keystore.base64)."
           fi
+
+          echo "Signing certificate fingerprint (must stay identical across releases for in-place updates):"
+          keytool -list -v -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" -storepass "$STORE_PASS" -alias upload \
+            | grep -E "SHA256:|Owner:|Valid from:" || true
 
       - name: Build Release APK (custom secrets keystore)
         if: steps.keystore.outputs.use_secrets == 'true'
@@ -75,17 +92,22 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: ./gradlew :app:assembleRelease
 
-      - name: Build Release APK (default signing keystore)
+      - name: Build Release APK (consistent default keystore)
         if: steps.keystore.outputs.use_secrets != 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: android
           KEY_PASSWORD: android
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: ./gradlew :app:assembleRelease
 
-      - name: Stage CycleStreak-release.apk
+      - name: Verify APK integrity, signatures & manifest (prevent parse errors)
+        id: stage
         run: |
           mkdir -p release-apk
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
@@ -93,30 +115,41 @@ jobs:
             echo "Release APK not found!" >&2
             exit 1
           fi
-          cp "$APK_FILE" release-apk/CycleStreak-release.apk
-          ls -lh release-apk/CycleStreak-release.apk
+
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            echo "Verifying APK signature (v1/v2/v3)..."
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_FILE"
+          else
+            echo "WARNING: apksigner not found in $ANDROID_HOME/build-tools" >&2
+          fi
+
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            echo "Verifying APK manifest metadata..."
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_FILE" | head -n 12
+          fi
+
+          DEST="release-apk/${{ steps.version.outputs.apk_name }}"
+          cp "$APK_FILE" "$DEST"
+          echo "dest=${DEST}" >> "$GITHUB_OUTPUT"
+          ls -lh "$DEST"
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v6
         with:
-          name: CycleStreak-Release-APK
-          path: release-apk/CycleStreak-release.apk
+          name: CycleStreak-${{ steps.version.outputs.tag_name }}-APK
+          path: ${{ steps.stage.outputs.dest }}
 
-      - name: Publish Release APK to GitHub Releases (tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish versioned Release APK (keeps all previous releases intact)
         uses: softprops/action-gh-release@v3
         with:
-          name: "CycleStreak ${{ github.ref_name }}"
-          files: release-apk/CycleStreak-release.apk
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: "CycleStreak ${{ steps.version.outputs.tag_name }}"
+          body: |
+            Release build of **CycleStreak** (`${{ steps.version.outputs.tag_name }}`, versionCode `${{ steps.version.outputs.version_code }}`) from `${{ github.ref_name }}` (`${{ github.sha }}`).
+
+            - Installs as an **in-place update** over previous CycleStreak releases with the same signing key (keeping all local data).
+            - Previous releases remain preserved and downloadable on the Releases page.
+          files: ${{ steps.stage.outputs.dest }}
           generate_release_notes: true
-          make_latest: "true"
-
-      - name: Publish Release APK to GitHub Releases (latest)
-        if: "!startsWith(github.ref, 'refs/tags/v')"
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: latest
-          name: "CycleStreak Release APK (Latest)"
-          body: "Automated release APK build of **CycleStreak** from `${{ github.ref_name }}` (`${{ github.sha }}`)."
-          files: release-apk/CycleStreak-release.apk
           make_latest: "true"

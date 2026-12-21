@@ -23,9 +23,9 @@
   - Automatically skips reminders if you already logged a session today, and highlights active win streaks with priority **Streak Saver** alerts.
 - **Android Home Screen Widget**:
   - Resizable dark-themed widget showing your live bankroll, net profit %, win streak, sessions remaining, today's completed count, and next Play/Target — updating automatically whenever you log sessions or edit your plan.
-- **Direct Built-In PDF Reader & Offline CSV Import/Export**:
-  - Import CycleStreak CSV backups or Google Sheets / Excel tracker CSVs.
-  - Export 365-Day Tracker CSV (including Mood, Tags & Notes), 52-Week Cycle Plan CSV, and multi-page PDF performance reports with growth charts.
+- **Direct Built-In PDF Reader & Offline CSV / PDF Import & Export**:
+  - Import CycleStreak **CSV** or **PDF report** backups (restoring plan settings, dates, mood, tags, and notes), or Google Sheets / Excel tracker CSVs.
+  - Export 365-Day Tracker CSV, 52-Week Cycle Plan CSV, and multi-page PDF performance reports featuring **session dates**, same-day counters, **mood**, **strategy tags**, **notes**, growth charts, and an embedded ISO-32000 backup for one-tap re-import.
   - Tap **Export PDF** on Home or **Read PDF** in Settings to open the built-in offline **PDF Report Reader** directly with page navigation, zoom, save, and share.
 - **Fast Launch & Future-Proof Compatibility**:
   - Dark-themed zero-flash launch (`values-v31` SplashScreen + pre-31 window background), WAL-mode Room SQLite, background Flow calculation, Predictive Back, Edge-to-Edge, adaptive Navigation Rail for tablets/foldables, and zero storage permissions (Storage Access Framework).
@@ -65,9 +65,9 @@ The compiled APK is generated at:
 
 This repository includes `.github/workflows/build-release-apk.yml` (using Node 24 actions and JDK 21):
 
-- **Every push to `main` / `master`** (or manual run from the **Actions** tab) automatically builds **`CycleStreak-release.apk`**, uploads it as an Actions artifact, and publishes/updates the **`latest`** release on the repository's **Releases** page.
-- **Pushing a version tag** (e.g. `git tag v1.0.0 && git push origin v1.0.0`) publishes a versioned **GitHub Release** with **`CycleStreak-release.apk`** attached.
-- **Custom Signing Keystore (Optional)**: Add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` under **Repository Settings → Secrets and variables → Actions** to sign releases with your own upload keystore; otherwise the workflow automatically signs `CycleStreak-release.apk` with the project's default keystore.
+- **Every push to `main` / `master`** (or manual run from the **Actions** tab) automatically builds a **new versioned APK** (`CycleStreak-v1.1.<run>.apk` with strictly increasing `versionCode`), verifies APK signatures & manifest with `apksigner` / `aapt2`, uploads it as an artifact, and publishes a **separate GitHub Release** — keeping all previous releases intact and downloadable.
+- **In-Place Updates**: The workflow always reuses the same signing keystore (custom `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` GitHub Secrets if configured, otherwise the committed project keystore) so new APKs update cleanly over existing installations without package conflicts or data loss.
+- **Pushing a version tag** (e.g. `git tag v1.2.0 && git push origin v1.2.0`) publishes a tagged **GitHub Release** with `CycleStreak-v1.2.0.apk` attached.
 
 ---
 

@@ -46,7 +46,7 @@
     <string name="label_quick_export">Offline Import &amp; Export</string>
     <string name="label_export_csv">Export CSV</string>
     <string name="label_export_pdf">Export PDF</string>
-    <string name="label_import_csv">Import CSV Backup / Sheet</string>
+    <string name="label_import_csv">Import CSV / PDF Backup</string>
 
     <!-- Tracker -->
     <string name="tracker_title">Live Actual Tracker</string>
@@ -85,15 +85,15 @@
     <string name="label_sessions_remaining">Sessions Remaining</string>
     <string name="section_local_storage">Offline Device Storage</string>
     <string name="local_storage_desc">All daily outcomes, streaks, and parameters are saved locally on this device — no sign-in or internet required.</string>
-    <string name="import_csv_title">Import Tracker CSV</string>
-    <string name="import_csv_desc">Restore a CycleStreak backup or import your Google Sheets / Excel tracker CSV</string>
-    <string name="btn_choose_csv">Choose CSV File</string>
+    <string name="import_csv_title">Import Tracker (CSV or PDF)</string>
+    <string name="import_csv_desc">Restore a CycleStreak CSV or PDF report backup (with dates, mood, tags &amp; notes), or import a Google Sheets / Excel CSV</string>
+    <string name="btn_choose_csv">Choose CSV / PDF File</string>
     <string name="export_tracker_csv_title">365-Day Live Tracker (CSV)</string>
     <string name="export_tracker_csv_desc">All 365 days with outcomes, actual play, balance, gap &amp; streak</string>
     <string name="export_plan_csv_title">52-Week Cycle Plan (CSV)</string>
     <string name="export_plan_csv_desc">Full cycle compounding table with catch-up extras</string>
     <string name="export_report_pdf_title">Bankroll &amp; Streak Report (PDF)</string>
-    <string name="export_report_pdf_desc">Print-ready multi-page summary, growth chart &amp; ledger</string>
+    <string name="export_report_pdf_desc">Multi-page report with session dates, mood, tags, notes, chart &amp; importable backup</string>
     <string name="btn_save_file">Save File</string>
     <string name="btn_share">Share</string>
     <string name="btn_view_pdf">Read PDF</string>
@@ -121,7 +121,7 @@
     <string name="cd_win_icon">Win outcome</string>
     <string name="cd_busted_icon">Busted outcome</string>
     <string name="cd_export_icon">Export document</string>
-    <string name="cd_import_icon">Import CSV file</string>
+    <string name="cd_import_icon">Import CSV or PDF backup file</string>
     <string name="cd_note_icon">Edit session note</string>
     <string name="cd_edit_params">Edit balance and percentages</string>
     <string name="cd_close_pdf">Close PDF reader</string>

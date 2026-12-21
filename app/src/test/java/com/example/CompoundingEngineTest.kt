@@ -397,4 +397,74 @@ class CompoundingEngineTest {
         assertEquals("12:05 AM", ReminderScheduler.formatTime12Hour(0, 5))
         assertEquals("12:30 PM", ReminderScheduler.formatTime12Hour(12, 30))
     }
+
+    @Test
+    fun embedsAndExtractsBackupFromPdfRoundTripPreservingDatesMoodTagsAndNotes() {
+        val startMillis = DateFormatter.parseDateMillis("2026-12-15")!!
+        val doneMillis = DateFormatter.parseDateMillis("2026-12-18")!!
+        val result = CompoundingEngine.calculate(
+            PlanConfig(
+                name = "PDF RoundTrip",
+                startingBalance = 750.0,
+                dailyTargetPct = 3.0,
+                playBalancePct = 6.0,
+                cycleDays = 7,
+                startDateMillis = startMillis,
+                completionDateEnabled = true
+            ),
+            mapOf(
+                1 to LoggedDayInput(
+                    dayNumber = 1,
+                    outcome = DayOutcome.WIN,
+                    note = "Patient entry with target hit",
+                    mood = SessionMood.FOCUSED,
+                    tags = listOf("Disciplined", "A+ Setup"),
+                    completedDateMillis = doneMillis
+                )
+            )
+        )
+
+        // Minimal classic PDF structure matching Android PdfDocument output
+        val samplePdf = (
+            "%PDF-1.4\n" +
+                "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+                "2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n" +
+                "xref\n0 3\n" +
+                "0000000000 65535 f \n" +
+                "0000000009 00000 n \n" +
+                "0000000058 00000 n \n" +
+                "trailer\n<< /Size 3 /Root 1 0 R >>\n" +
+                "startxref\n109\n%%EOF\n"
+            ).toByteArray(Charsets.ISO_8859_1)
+
+        // Plain PDF without embedded backup returns a helpful failure
+        val missingBackup = ExportManager.parseBackupBytes(samplePdf)
+        assertTrue(missingBackup.isFailure)
+        assertTrue(missingBackup.exceptionOrNull()?.message?.contains("CycleStreak backup") == true)
+
+        // Embed backup via incremental update and confirm spec markers & exact 20-byte xref entry
+        val csv = ExportManager.buildTrackerCsv(result)
+        val embeddedPdf = ExportManager.appendEmbeddedBackupToPdf(samplePdf, csv)
+        val embeddedText = embeddedPdf.toString(Charsets.ISO_8859_1)
+        assertTrue(embeddedText.contains("/Prev 109"))
+        assertTrue(embeddedText.contains("/Size 4"))
+        assertTrue(embeddedText.contains("/Root 1 0 R"))
+        assertTrue(embeddedText.trimEnd().endsWith("%%EOF"))
+        val newXrefMatch = Regex("xref\\n3 1\\n(\\d{10} 00000 n \\n)").find(embeddedText)
+        assertNotNull(newXrefMatch)
+
+        // Parse directly from PDF bytes via parseBackupBytes
+        val imported = ExportManager.parseBackupBytes(embeddedPdf).getOrThrow()
+        assertNotNull(imported.planConfig)
+        assertEquals("PDF RoundTrip", imported.planConfig!!.name)
+        assertEquals(750.0, imported.planConfig!!.startingBalance, 0.01)
+        assertEquals(startMillis, imported.planConfig!!.startDateMillis)
+        assertEquals(1, imported.entries.size)
+        val entry = imported.entries[0]
+        assertEquals(DayOutcome.WIN, entry.outcome)
+        assertEquals("Patient entry with target hit", entry.note)
+        assertEquals(SessionMood.FOCUSED, entry.mood)
+        assertEquals(listOf("Disciplined", "A+ Setup"), entry.tags)
+        assertEquals(doneMillis, entry.completedDateMillis)
+    }
 }

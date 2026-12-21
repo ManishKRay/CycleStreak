@@ -158,13 +158,13 @@ private fun OfflineTrackerShell() {
             val currentConfig = (uiState as? TrackerUiState.Ready)?.calculation?.config ?: PlanConfig()
             scope.launch {
                 val parsed = withContext(Dispatchers.IO) {
-                    ExportManager.importCsvFromUri(context, uri, currentConfig)
+                    ExportManager.importBackupFromUri(context, uri, currentConfig)
                 }
                 parsed.onSuccess { imported ->
                     viewModel.importTrackerData(imported)
                 }.onFailure { err ->
                     viewModel.notifyMessage(
-                        err.localizedMessage ?: "Could not read CSV file.",
+                        err.localizedMessage ?: "Could not read CSV or PDF backup file.",
                         isError = true
                     )
                 }
@@ -215,7 +215,14 @@ private fun OfflineTrackerShell() {
 
     fun launchImportCsv() {
         importCsvLauncher.launch(
-            arrayOf("text/csv", "text/comma-separated-values", "application/csv", "text/plain", "*/*")
+            arrayOf(
+                "text/csv",
+                "text/comma-separated-values",
+                "application/csv",
+                "application/pdf",
+                "text/plain",
+                "*/*"
+            )
         )
     }
 

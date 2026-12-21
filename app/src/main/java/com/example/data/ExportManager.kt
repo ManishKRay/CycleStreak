@@ -20,6 +20,7 @@ import com.example.domain.PlanConfig
 import com.example.domain.SessionMood
 import com.example.domain.SessionTagPresets
 import com.example.domain.TrackerCalculationResult
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -54,15 +55,43 @@ object ExportManager {
         ExportTarget.FULL_REPORT_PDF -> "application/pdf"
     }
 
+    private const val PDF_BACKUP_MARKER = "CYCLESTREAK_BACKUP_V1:"
+
     fun importCsvFromUri(
         context: Context,
         uri: Uri,
         fallbackConfig: PlanConfig
+    ): Result<ImportedTrackerData> = importBackupFromUri(context, uri, fallbackConfig)
+
+    fun importBackupFromUri(
+        context: Context,
+        uri: Uri,
+        fallbackConfig: PlanConfig
     ): Result<ImportedTrackerData> = runCatching {
-        val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-            it.readText()
-        } ?: error("Unable to read the selected CSV file.")
-        parseTrackerCsv(text, fallbackConfig).getOrThrow()
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("Unable to read the selected file.")
+        parseBackupBytes(bytes, fallbackConfig).getOrThrow()
+    }
+
+    fun parseBackupBytes(
+        bytes: ByteArray,
+        fallbackConfig: PlanConfig = PlanConfig()
+    ): Result<ImportedTrackerData> = runCatching {
+        require(bytes.isNotEmpty()) { "The selected file is empty." }
+        val isPdf = bytes.size >= 5 &&
+            bytes[0] == '%'.code.toByte() &&
+            bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'D'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[4] == '-'.code.toByte()
+        if (isPdf) {
+            val embeddedCsv = extractEmbeddedBackupFromPdf(bytes)
+                ?: error("This PDF does not contain CycleStreak backup data. Export a PDF from CycleStreak or import a CSV file.")
+            parseTrackerCsv(embeddedCsv, fallbackConfig).getOrThrow()
+        } else {
+            val text = bytes.toString(Charsets.UTF_8)
+            parseTrackerCsv(text, fallbackConfig).getOrThrow()
+        }
     }
 
     fun parseTrackerCsv(
@@ -547,6 +576,17 @@ object ExportManager {
             textSize = 8f
         }
 
+        val detailTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#334155")
+            textSize = 7.4f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC)
+        }
+        val dateTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1E293B")
+            textSize = 7.2f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        }
+
         // --- PAGE 1: Executive Summary, KPI Grid, and Growth Chart ---
         var pageNum = 1
         var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
@@ -563,7 +603,7 @@ object ExportManager {
             subtitlePaint
         )
         canvas.drawText(
-            "Start: ${DateFormatter.formatShort(cfg.startDateMillis)}  |  Bankroll: ${CurrencyFormatter.format(cfg.startingBalance, sym)}  |  Remaining: ${s.sessionsRemaining}/${cfg.totalDays} Sessions",
+            "Start: ${DateFormatter.formatShort(cfg.startDateMillis)}  |  Finish: ${DateFormatter.formatShort(s.challengeEndDateMillis)}  |  Bankroll: ${CurrencyFormatter.format(cfg.startingBalance, sym)}  |  Rem: ${s.sessionsRemaining}/${cfg.totalDays}",
             margin,
             80f,
             subtitlePaint
@@ -607,13 +647,14 @@ object ExportManager {
         drawPdfGrowthChart(canvas, chartRect, result, cardBgPaint, cardBorderPaint, emeraldPaint, amberPaint, labelPaint)
         y += 192f
 
-        // Logged Sessions Table (starts on Page 1, paginates cleanly across pages)
+        // Logged Sessions Table with Date, Mood, Tags & Notes (starts on Page 1, paginates cleanly)
         val loggedRows = result.dailyRows.filter { it.outcome != null }
         canvas.drawText("Logged Daily Sessions (${loggedRows.size} recorded)", margin, y, sectionPaint)
         y += 12f
 
-        val colWidths = floatArrayOf(38f, 52f, 54f, 76f, 76f, 88f, 84f, 55f)
-        val headers = listOf("Day", "Cycle", "Result", "Play", "Target", "Balance", "Gap", "Streak")
+        // Column widths sum to contentWidth (523f)
+        val colWidths = floatArrayOf(30f, 66f, 44f, 44f, 66f, 66f, 78f, 78f, 51f)
+        val headers = listOf("Day", "Date", "Cycle", "Result", "Play", "Target", "Balance", "Gap", "Streak")
 
         fun drawDailyTableHeader(c: Canvas, topY: Float): Float {
             c.drawRect(margin, topY, margin + contentWidth, topY + 20f, tableHeaderBg)
@@ -631,8 +672,23 @@ object ExportManager {
         } else {
             y = drawDailyTableHeader(canvas, y)
             loggedRows.forEachIndexed { index, row ->
-                if (y > pageHeight - 54f) {
-                    canvas.drawText("CycleStreak Report · Page $pageNum", margin, pageHeight - 20f, footerPaint)
+                val detailParts = buildList {
+                    row.mood?.let { add("Mood: ${it.label}") }
+                    if (row.tags.isNotEmpty()) add("Tags: ${row.tags.joinToString(", ")}")
+                    row.note?.trim()?.takeIf { it.isNotEmpty() }?.let { add("Note: $it") }
+                }
+                val detailText = detailParts.joinToString("  ·  ")
+                val detailLines = if (detailText.isNotEmpty()) {
+                    wrapPdfText(detailText, detailTextPaint, contentWidth - 22f)
+                } else {
+                    emptyList()
+                }
+                val mainRowH = 16.5f
+                val detailRowH = if (detailLines.isNotEmpty()) detailLines.size * 10.5f + 4.5f else 0f
+                val totalRowH = mainRowH + detailRowH
+
+                if (y + totalRowH > pageHeight - 46f) {
+                    canvas.drawText("CycleStreak Report · Importable Backup Embedded · Page $pageNum", margin, pageHeight - 20f, footerPaint)
                     doc.finishPage(page)
                     pageNum++
                     pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
@@ -643,13 +699,28 @@ object ExportManager {
                     y += 14f
                     y = drawDailyTableHeader(canvas, y)
                 }
+
                 if (index % 2 == 1) {
-                    canvas.drawRect(margin, y, margin + contentWidth, y + 17f, tableRowAltBg)
+                    canvas.drawRect(margin, y, margin + contentWidth, y + totalRowH, tableRowAltBg)
                 }
+
+                val sessionDateMillis = if (cfg.completionDateEnabled && row.completedDateMillis != null) {
+                    row.completedDateMillis
+                } else {
+                    row.scheduledDateMillis
+                }
+                val dateShort = SimpleDateFormat("dd MMM", Locale.US).format(Date(sessionDateMillis))
+                val dateCell = if (row.sameDaySessionCount > 1) {
+                    "$dateShort ${row.sameDaySessionIndex}/${row.sameDaySessionCount}"
+                } else {
+                    SimpleDateFormat("dd MMM yy", Locale.US).format(Date(sessionDateMillis))
+                }
+
                 var x = margin + 4f
                 val values = listOf(
                     "#${row.dayNumber}",
-                    row.cycleDayLabel,
+                    dateCell,
+                    row.cycleDayLabel.replace(" - ", "-"),
                     if (row.outcome == DayOutcome.WIN) "WIN" else "BUSTED",
                     row.actualPlay?.let { CurrencyFormatter.format(it, sym) } ?: "-",
                     row.actualTarget?.let { CurrencyFormatter.format(it, sym) } ?: "-",
@@ -661,25 +732,40 @@ object ExportManager {
                 )
                 values.forEachIndexed { i, text ->
                     val p = when {
-                        i == 2 && row.outcome == DayOutcome.WIN -> Paint(tableText).apply {
+                        i == 1 -> dateTextPaint
+                        i == 3 && row.outcome == DayOutcome.WIN -> Paint(tableText).apply {
                             color = emeraldPaint.color
+                            textSize = 7.6f
                             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                         }
-                        i == 2 && row.outcome == DayOutcome.BUSTED -> Paint(tableText).apply {
+                        i == 3 && row.outcome == DayOutcome.BUSTED -> Paint(tableText).apply {
                             color = crimsonPaint.color
+                            textSize = 7.6f
                             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                         }
-                        else -> tableText
+                        else -> Paint(tableText).apply { textSize = 7.4f }
                     }
-                    canvas.drawText(text, x, y + 12f, p)
+                    canvas.drawText(text, x, y + 11.5f, p)
                     x += colWidths[i]
                 }
-                y += 17f
+
+                if (detailLines.isNotEmpty()) {
+                    val accentPaint = if (row.outcome == DayOutcome.WIN) emeraldPaint else crimsonPaint
+                    val detailTop = y + mainRowH - 1f
+                    canvas.drawRect(margin + 6f, detailTop + 1f, margin + 8.2f, y + totalRowH - 3f, accentPaint)
+                    var dy = detailTop + 8.5f
+                    detailLines.forEach { line ->
+                        canvas.drawText(line, margin + 14f, dy, detailTextPaint)
+                        dy += 10.5f
+                    }
+                }
+
+                y += totalRowH
             }
         }
 
         // Finish current page and start Cycle Plan Roadmap pages
-        canvas.drawText("CycleStreak Report · Page $pageNum", margin, pageHeight - 20f, footerPaint)
+        canvas.drawText("CycleStreak Report · Importable Backup Embedded · Page $pageNum", margin, pageHeight - 20f, footerPaint)
         doc.finishPage(page)
 
         // --- CYCLE PLAN ROADMAP PAGES ---
@@ -712,7 +798,7 @@ object ExportManager {
         startPlanPage(continued = false)
         result.cyclePlanRows.forEachIndexed { idx, c ->
             if (y > pageHeight - 54f) {
-                canvas.drawText("CycleStreak Report · Page $pageNum", margin, pageHeight - 20f, footerPaint)
+                canvas.drawText("CycleStreak Report · Importable Backup Embedded · Page $pageNum", margin, pageHeight - 20f, footerPaint)
                 doc.finishPage(page)
                 startPlanPage(continued = true)
             }
@@ -736,11 +822,171 @@ object ExportManager {
             y += 17f
         }
 
-        canvas.drawText("CycleStreak Report · Page $pageNum", margin, pageHeight - 20f, footerPaint)
+        canvas.drawText("CycleStreak Report · Importable Backup Embedded · Page $pageNum", margin, pageHeight - 20f, footerPaint)
         doc.finishPage(page)
 
-        doc.writeTo(output)
+        val pdfBuffer = ByteArrayOutputStream()
+        doc.writeTo(pdfBuffer)
         doc.close()
+
+        val withBackup = appendEmbeddedBackupToPdf(pdfBuffer.toByteArray(), buildTrackerCsv(result))
+        output.write(withBackup)
+    }
+
+    private fun wrapPdfText(text: String, paint: Paint, maxWidth: Float): List<String> {
+        if (text.isBlank()) return emptyList()
+        val lines = mutableListOf<String>()
+        val paragraphs = text.replace('\r', ' ').split('\n')
+        paragraphs.forEach { para ->
+            val words = para.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (words.isEmpty()) return@forEach
+            var current = StringBuilder()
+            words.forEach { word ->
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    current = StringBuilder(candidate)
+                } else {
+                    if (current.isNotEmpty()) {
+                        lines.add(current.toString())
+                    }
+                    // Handle single very long word safely
+                    if (paint.measureText(word) <= maxWidth) {
+                        current = StringBuilder(word)
+                    } else {
+                        var chunk = StringBuilder()
+                        word.forEach { ch ->
+                            val next = chunk.toString() + ch
+                            if (paint.measureText(next) <= maxWidth || chunk.isEmpty()) {
+                                chunk.append(ch)
+                            } else {
+                                lines.add(chunk.toString())
+                                chunk = StringBuilder().append(ch)
+                            }
+                        }
+                        current = chunk
+                    }
+                }
+            }
+            if (current.isNotEmpty()) {
+                lines.add(current.toString())
+            }
+        }
+        return lines
+    }
+
+    /**
+     * Appends a spec-compliant ISO 32000 PDF incremental update carrying the Base64-encoded
+     * CycleStreak CSV backup so the PDF opens cleanly in all viewers and can be re-imported.
+     */
+    internal fun appendEmbeddedBackupToPdf(pdfBytes: ByteArray, csvBackup: String): ByteArray {
+        val text = pdfBytes.toString(Charsets.ISO_8859_1)
+        val startXrefMatch = Regex("startxref\\s+(\\d+)\\s+%%EOF\\s*$").find(text) ?: return pdfBytes
+        val prevXrefOffset = startXrefMatch.groupValues[1].toLongOrNull() ?: return pdfBytes
+        val lastTrailerIndex = text.lastIndexOf("trailer")
+        if (lastTrailerIndex < 0) return pdfBytes
+        val trailerSlice = text.substring(lastTrailerIndex)
+        val sizeMatch = Regex("/Size\\s+(\\d+)").find(trailerSlice) ?: return pdfBytes
+        val rootMatch = Regex("/Root\\s+(\\d+\\s+\\d+\\s+R)").find(trailerSlice) ?: return pdfBytes
+        val currentSize = sizeMatch.groupValues[1].toIntOrNull() ?: return pdfBytes
+        val rootRef = rootMatch.groupValues[1]
+
+        val encoded = encodeBase64(csvBackup.toByteArray(Charsets.UTF_8))
+        val payloadBytes = "$PDF_BACKUP_MARKER$encoded".toByteArray(Charsets.ISO_8859_1)
+        val newObjNum = currentSize
+        val newSize = currentSize + 1
+
+        val out = ByteArrayOutputStream(pdfBytes.size + payloadBytes.size + 256)
+        out.write(pdfBytes)
+        if (pdfBytes.isEmpty() || pdfBytes.last() != '\n'.code.toByte()) {
+            out.write('\n'.code)
+        }
+        val newObjOffset = out.size()
+        val objHeader = "$newObjNum 0 obj\n<< /Type /CycleStreakBackup /Length ${payloadBytes.size} >>\nstream\n"
+        out.write(objHeader.toByteArray(Charsets.ISO_8859_1))
+        out.write(payloadBytes)
+        out.write("\nendstream\nendobj\n".toByteArray(Charsets.ISO_8859_1))
+
+        val newXrefOffset = out.size()
+        val xrefEntry = String.format(Locale.US, "%010d 00000 n \n", newObjOffset)
+        val trailer = buildString {
+            append("xref\n")
+            append("$newObjNum 1\n")
+            append(xrefEntry)
+            append("trailer\n")
+            append("<< /Size $newSize /Root $rootRef /Prev $prevXrefOffset >>\n")
+            append("startxref\n")
+            append("$newXrefOffset\n")
+            append("%%EOF\n")
+        }
+        out.write(trailer.toByteArray(Charsets.ISO_8859_1))
+        return out.toByteArray()
+    }
+
+    internal fun extractEmbeddedBackupFromPdf(pdfBytes: ByteArray): String? {
+        val text = pdfBytes.toString(Charsets.ISO_8859_1)
+        val markerIdx = text.lastIndexOf(PDF_BACKUP_MARKER)
+        if (markerIdx < 0) return null
+        val start = markerIdx + PDF_BACKUP_MARKER.length
+        val endCandidates = listOf(
+            text.indexOf("\nendstream", start),
+            text.indexOf("\rendstream", start),
+            text.indexOf("endstream", start)
+        ).filter { it >= 0 }
+        val end = endCandidates.minOrNull() ?: return null
+        val b64 = text.substring(start, end).replace(Regex("\\s+"), "")
+        if (b64.isEmpty()) return null
+        return runCatching {
+            decodeBase64(b64).toString(Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    private const val BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    private fun encodeBase64(data: ByteArray): String {
+        val out = StringBuilder(((data.size + 2) / 3) * 4)
+        var i = 0
+        while (i < data.size) {
+            val b0 = data[i].toInt() and 0xFF
+            val hasB1 = i + 1 < data.size
+            val hasB2 = i + 2 < data.size
+            val b1 = if (hasB1) data[i + 1].toInt() and 0xFF else 0
+            val b2 = if (hasB2) data[i + 2].toInt() and 0xFF else 0
+
+            val triple = (b0 shl 16) or (b1 shl 8) or b2
+            out.append(BASE64_ALPHABET[(triple ushr 18) and 0x3F])
+            out.append(BASE64_ALPHABET[(triple ushr 12) and 0x3F])
+            out.append(if (hasB1) BASE64_ALPHABET[(triple ushr 6) and 0x3F] else '=')
+            out.append(if (hasB2) BASE64_ALPHABET[triple and 0x3F] else '=')
+            i += 3
+        }
+        return out.toString()
+    }
+
+    private fun decodeBase64(encoded: String): ByteArray {
+        val lookup = IntArray(128) { -1 }
+        BASE64_ALPHABET.forEachIndexed { idx, ch -> lookup[ch.code] = idx }
+        val clean = encoded.trim()
+        val out = ByteArrayOutputStream((clean.length * 3) / 4)
+        var i = 0
+        while (i + 3 < clean.length) {
+            val c0 = clean[i].code
+            val c1 = clean[i + 1].code
+            val c2 = clean[i + 2]
+            val c3 = clean[i + 3]
+            val v0 = if (c0 < 128) lookup[c0] else -1
+            val v1 = if (c1 < 128) lookup[c1] else -1
+            require(v0 >= 0 && v1 >= 0) { "Invalid backup encoding." }
+            val v2 = if (c2 == '=') 0 else if (c2.code < 128) lookup[c2.code] else -1
+            val v3 = if (c3 == '=') 0 else if (c3.code < 128) lookup[c3.code] else -1
+            require(v2 >= 0 && v3 >= 0) { "Invalid backup encoding." }
+
+            val triple = (v0 shl 18) or (v1 shl 12) or (v2 shl 6) or v3
+            out.write((triple ushr 16) and 0xFF)
+            if (c2 != '=') out.write((triple ushr 8) and 0xFF)
+            if (c3 != '=') out.write(triple and 0xFF)
+            i += 4
+        }
+        return out.toByteArray()
     }
 
     private fun drawPdfGrowthChart(
