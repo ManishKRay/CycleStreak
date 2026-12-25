@@ -40,7 +40,7 @@ jobs:
             TAG_NAME="$GITHUB_REF_NAME"
             VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+            VERSION_NAME="1.2.${GITHUB_RUN_NUMBER}"
             TAG_NAME="v${VERSION_NAME}"
           fi
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
@@ -221,8 +221,15 @@ jobs:
           body: |
             Release build of **CycleStreak** (`${{ steps.version.outputs.tag_name }}`, versionCode `${{ steps.version.outputs.version_code }}`) from `${{ github.ref_name }}` (`${{ github.sha }}`).
 
-            - Installs as an **in-place update** over previous CycleStreak releases with the same signing key (keeping all local data).
-            - Previous releases remain preserved and downloadable on the Releases page.
+            ### What's Updated in This Release
+            - **Schedule Auto Backups (Daily / Weekly Timer)**: New Settings card to automate offline backups on a daily or weekly schedule (with weekday selector, custom time picker, quick presets, **CSV + PDF** / **PDF Only** / **CSV Only** format options, **Backup Now**, and reboot-safe scheduling). Default folder is **`MyFolder/AppBackups/CycleStreak/`** and is changeable anytime via Android's folder picker with zero storage permissions.
+            - **PDF Export with Dates, Mood, Tags & Notes + PDF Import**: Exported PDF reports now include session **Dates** (with same-day session counters like `1/3`), projected **Finish Date**, and wrapped **Mood**, **Strategy Tags**, and **Notes** rows, plus an embedded ISO-32000 backup so you can re-import either **CSV** or **CycleStreak PDF** files directly from Home or Settings.
+            - **Total Balance & Play + Target Breakdown**: Live **Total Balance** badge beside `Day X · CX - DX` plus `Play + Target = Session Total` and `Total Balance (After Win)` readouts across Home, 365 Tracker, edit dialogs, and the Home Screen widget.
+            - **Safer Versioned Updates**: Strictly increasing `versionCode`, consistent signing key checks, and `apksigner` / `aapt2` verification before publishing to prevent parse or package-conflict errors.
+
+            ### Release Notes
+            - Installs as an **in-place update** over previous CycleStreak releases signed with the same key (keeping all local data).
+            - **All previous GitHub Releases remain preserved and downloadable** — this release does not overwrite older versions.
           files: ${{ steps.stage.outputs.dest }}
           generate_release_notes: true
           make_latest: "true"

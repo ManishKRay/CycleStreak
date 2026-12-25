@@ -512,6 +512,10 @@ object ExportManager {
         return sb.toString()
     }
 
+    fun writeReportPdfToStream(output: OutputStream, result: TrackerCalculationResult) {
+        writeReportPdf(output, result)
+    }
+
     private fun writeReportPdf(output: OutputStream, result: TrackerCalculationResult) {
         val doc = PdfDocument()
         val pageWidth = 595

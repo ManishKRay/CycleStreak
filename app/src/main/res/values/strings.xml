@@ -154,4 +154,18 @@
     <string name="btn_test_reminder">Send Test Alert</string>
     <string name="notification_channel_name">Daily Reminders &amp; Streak Saver</string>
     <string name="notification_channel_desc">Offline daily session reminders and win-streak protection alerts from CycleStreak</string>
+
+    <!-- Schedule Auto Backups -->
+    <string name="section_auto_backup">Schedule Auto Backups</string>
+    <string name="auto_backup_desc">Automatically save offline backups on a daily or weekly timer. Default location is MyFolder/AppBackups/CycleStreak/ — changeable anytime with zero storage permissions.</string>
+    <string name="label_backup_frequency">Backup Frequency</string>
+    <string name="label_backup_timer">Backup Timer</string>
+    <string name="label_backup_location">Backup Location</string>
+    <string name="label_backup_format">Backup Format</string>
+    <string name="btn_change_folder">Change Folder</string>
+    <string name="btn_select_folder">Select Folder</string>
+    <string name="btn_reset_default_folder">Reset Default</string>
+    <string name="btn_backup_now">Backup Now</string>
+    <string name="cd_auto_backup_icon">Schedule auto backups</string>
+    <string name="cd_backup_folder_icon">Backup folder location</string>
 </resources>

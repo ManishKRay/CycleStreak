@@ -71,6 +71,7 @@ import com.example.data.TrackerRepository
 import com.example.domain.CurrencyFormatter
 import com.example.domain.DayOutcome
 import com.example.domain.PlanConfig
+import com.example.backup.AutoBackupScheduler
 import com.example.notifications.ReminderScheduler
 import com.example.ui.TrackerUiState
 import com.example.ui.TrackerViewModel
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ReminderScheduler.ensureNotificationChannel(this)
+        AutoBackupScheduler.syncSchedule(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)

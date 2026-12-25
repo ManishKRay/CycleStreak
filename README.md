@@ -4,6 +4,16 @@
 
 ---
 
+## What's New (v1.2)
+
+- **Schedule Auto Backups (Daily / Weekly Timer)**: New Settings card to schedule automatic offline backups (**Daily** or **Weekly** with weekday selector), pick a custom time + quick presets, choose format (**CSV + PDF**, **PDF Only**, or **CSV Only**), or run **Backup Now** anytime. Default path is **`MyFolder/AppBackups/CycleStreak/`** and is changeable via Android's folder picker with zero storage permissions (plus reboot-safe scheduling).
+- **PDF Export with Dates, Mood, Tags & Notes + PDF Import**: Multi-page PDF reports now include each session's **Date** (with same-day session counters like `1/3`), projected **Finish Date**, and wrapped **Mood / Strategy Tags / Notes** sub-rows. Every exported PDF embeds an ISO-32000 backup so you can re-import either a **CSV** or **CycleStreak PDF** directly from Home or Settings.
+- **Total Balance & Play + Target Breakdown**: Live **Total Balance** badge beside `Day X · CX - DX`, plus clear **`Play + Target = Session Total`** and **`Total Balance (After Win)`** readouts on Home, 365 Tracker, edit preview dialogs, and the Home Screen widget.
+- **Session Journal, Tilt Guardrail & Daily Reminders**: Log mood, strategy tags, and notes with a **Journal** filter; stay disciplined with a configurable daily bust cooldown warning; and protect active streaks with offline daily **Streak Saver** notifications.
+- **Non-Replacing Versioned Releases & Safer Updates**: GitHub Actions publishes every build under its own versioned tag (`CycleStreak-v1.2.<run>.apk`, strictly increasing `versionCode`), keeps all older releases intact, uses consistent signing (Secrets → `debug.keystore.base64` / `debug.keystore` → `actions/cache@v5`), and verifies every APK with `apksigner` and `aapt2`.
+
+---
+
 ## Features
 
 - **52-Week / 365-Day Compounding Engine**: Tracks steady daily percentage targets, play-balance allocation, live win streaks, and automatic final-day cycle catch-up targets.
@@ -27,6 +37,9 @@
   - Import CycleStreak **CSV** or **PDF report** backups (restoring plan settings, dates, mood, tags, and notes), or Google Sheets / Excel tracker CSVs.
   - Export 365-Day Tracker CSV, 52-Week Cycle Plan CSV, and multi-page PDF performance reports featuring **session dates**, same-day counters, **mood**, **strategy tags**, **notes**, growth charts, and an embedded ISO-32000 backup for one-tap re-import.
   - Tap **Export PDF** on Home or **Read PDF** in Settings to open the built-in offline **PDF Report Reader** directly with page navigation, zoom, save, and share.
+- **Schedule Auto Backups (Daily / Weekly Timer)**:
+  - Set an automatic **Daily** or **Weekly** (with weekday selector) backup timer in Settings — default location is **`MyFolder/AppBackups/CycleStreak/`** and changeable anytime using Android's folder picker (zero storage permissions).
+  - Choose **CSV + PDF**, **PDF Only**, or **CSV Only** format, run **Backup Now**, and rely on reboot-safe offline scheduling.
 - **Fast Launch & Future-Proof Compatibility**:
   - Dark-themed zero-flash launch (`values-v31` SplashScreen + pre-31 window background), WAL-mode Room SQLite, background Flow calculation, Predictive Back, Edge-to-Edge, adaptive Navigation Rail for tablets/foldables, and zero storage permissions (Storage Access Framework).
 
@@ -65,7 +78,7 @@ The compiled APK is generated at:
 
 This repository includes `.github/workflows/build-release-apk.yml` (using Node 24 actions and JDK 21):
 
-- **Every push to `main` / `master`** (or manual run from the **Actions** tab) automatically builds a **new versioned APK** (`CycleStreak-v1.1.<run>.apk` with strictly increasing `versionCode`), verifies APK signatures & manifest with `apksigner` / `aapt2`, uploads it as an artifact, and publishes a **separate GitHub Release** — keeping all previous releases intact and downloadable.
+- **Every push to `main` / `master`** (or manual run from the **Actions** tab) automatically builds a **new versioned APK** (`CycleStreak-v1.2.<run>.apk` with strictly increasing `versionCode`), verifies APK signatures & manifest with `apksigner` / `aapt2`, uploads it as an artifact, and publishes a **separate GitHub Release** — keeping all previous releases intact and downloadable.
 - **In-Place Updates**: The workflow checks signing keys in order — (1) `KEYSTORE_BASE64` / `STORE_PASSWORD` / `KEY_PASSWORD` GitHub Secrets, (2) `debug.keystore.base64` or `debug.keystore` in the repo root, or (3) a reusable signing key cached via `actions/cache@v5` — so new APKs build cleanly and update over existing installations without package conflicts or data loss.
 - **Pushing a version tag** (e.g. `git tag v1.2.0 && git push origin v1.2.0`) publishes a tagged **GitHub Release** with `CycleStreak-v1.2.0.apk` attached.
 

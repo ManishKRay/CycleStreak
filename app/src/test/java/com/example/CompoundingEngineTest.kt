@@ -1,5 +1,9 @@
 package com.example
 
+import com.example.backup.AutoBackupConfig
+import com.example.backup.AutoBackupFrequency
+import com.example.backup.AutoBackupManager
+import com.example.backup.AutoBackupScheduler
 import com.example.data.ExportManager
 import com.example.domain.CompoundingEngine
 import com.example.domain.CurrencyFormatter
@@ -14,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
 
 class CompoundingEngineTest {
 
@@ -466,5 +471,91 @@ class CompoundingEngineTest {
         assertEquals(SessionMood.FOCUSED, entry.mood)
         assertEquals(listOf("Disciplined", "A+ Setup"), entry.tags)
         assertEquals(doneMillis, entry.completedDateMillis)
+    }
+
+    @Test
+    fun calculatesDailyAndWeeklyAutoBackupTimersAndResolvesBackupFolder() {
+        // Subfolder resolution avoids double-nesting AppBackups/CycleStreak
+        assertEquals(
+            listOf("AppBackups", "CycleStreak"),
+            AutoBackupManager.resolveSubfolderNames("MyFolder")
+        )
+        assertEquals(
+            listOf("CycleStreak"),
+            AutoBackupManager.resolveSubfolderNames("AppBackups")
+        )
+        assertEquals(
+            emptyList<String>(),
+            AutoBackupManager.resolveSubfolderNames("CycleStreak")
+        )
+        assertEquals(
+            "MyFolder/AppBackups/CycleStreak/",
+            AutoBackupManager.buildDisplayFolderPath("MyFolder")
+        )
+        assertEquals(
+            "Documents/AppBackups/CycleStreak/",
+            AutoBackupManager.buildDisplayFolderPath("Documents")
+        )
+        assertEquals(
+            "AppBackups/CycleStreak/",
+            AutoBackupManager.buildDisplayFolderPath("AppBackups")
+        )
+
+        // Anchor: Wednesday 2026-12-16 10:00 AM local time
+        val anchorCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val anchorMillis = anchorCal.timeInMillis
+
+        // 1. Daily later today (11:00 PM) -> same day 23:00
+        val dailyLaterCfg = AutoBackupConfig(
+            enabled = true,
+            frequency = AutoBackupFrequency.DAILY,
+            hour = 23,
+            minute = 0
+        )
+        val dailyLater = Calendar.getInstance().apply {
+            timeInMillis = AutoBackupScheduler.computeNextTriggerMillis(dailyLaterCfg, anchorMillis)
+        }
+        assertEquals(2026, dailyLater.get(Calendar.YEAR))
+        assertEquals(16, dailyLater.get(Calendar.DAY_OF_MONTH))
+        assertEquals(23, dailyLater.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, dailyLater.get(Calendar.MINUTE))
+
+        // 2. Daily earlier today (9:00 AM) -> tomorrow 09:00
+        val dailyEarlierCfg = dailyLaterCfg.copy(hour = 9, minute = 0)
+        val dailyTomorrow = Calendar.getInstance().apply {
+            timeInMillis = AutoBackupScheduler.computeNextTriggerMillis(dailyEarlierCfg, anchorMillis)
+        }
+        assertEquals(17, dailyTomorrow.get(Calendar.DAY_OF_MONTH))
+        assertEquals(9, dailyTomorrow.get(Calendar.HOUR_OF_DAY))
+
+        // 3. Weekly on Friday at 8:30 PM -> 2 days later (Dec 18)
+        val weeklyFriCfg = AutoBackupConfig(
+            enabled = true,
+            frequency = AutoBackupFrequency.WEEKLY,
+            dayOfWeek = Calendar.FRIDAY,
+            hour = 20,
+            minute = 30
+        )
+        val weeklyFri = Calendar.getInstance().apply {
+            timeInMillis = AutoBackupScheduler.computeNextTriggerMillis(weeklyFriCfg, anchorMillis)
+        }
+        assertEquals(Calendar.FRIDAY, weeklyFri.get(Calendar.DAY_OF_WEEK))
+        assertEquals(18, weeklyFri.get(Calendar.DAY_OF_MONTH))
+        assertEquals(20, weeklyFri.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, weeklyFri.get(Calendar.MINUTE))
+
+        // 4. Weekly on same weekday (Wednesday) earlier time (8:00 AM) -> next Wednesday (Dec 23)
+        val weeklyWedPastCfg = weeklyFriCfg.copy(dayOfWeek = Calendar.WEDNESDAY, hour = 8, minute = 0)
+        val weeklyNextWed = Calendar.getInstance().apply {
+            timeInMillis = AutoBackupScheduler.computeNextTriggerMillis(weeklyWedPastCfg, anchorMillis)
+        }
+        assertEquals(Calendar.WEDNESDAY, weeklyNextWed.get(Calendar.DAY_OF_WEEK))
+        assertEquals(23, weeklyNextWed.get(Calendar.DAY_OF_MONTH))
+
+        assertEquals("Daily at 11:00 PM", AutoBackupScheduler.formatScheduleSummary(dailyLaterCfg))
+        assertEquals("Weekly (Fri) at 8:30 PM", AutoBackupScheduler.formatScheduleSummary(weeklyFriCfg))
     }
 }

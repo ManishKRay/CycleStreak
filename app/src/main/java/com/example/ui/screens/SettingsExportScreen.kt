@@ -81,6 +81,7 @@ import com.example.domain.DateFormatter
 import com.example.domain.PlanConfig
 import com.example.domain.TrackerCalculationResult
 import com.example.notifications.ReminderScheduler
+import com.example.ui.components.AutoBackupSettingsCard
 import com.example.ui.components.CycleDatePickerDialog
 import com.example.ui.components.CycleDialogCard
 import com.example.ui.components.CycleTimePickerDialog
@@ -1160,6 +1161,14 @@ fun SettingsExportScreen(
                     }
                 }
             }
+        }
+
+        // 3D. Schedule Auto Backups (Daily / Weekly timer in changeable MyFolder/AppBackups/CycleStreak/)
+        item(key = "auto_backup_section") {
+            AutoBackupSettingsCard(
+                result = result,
+                onShowMessage = onShowMessage
+            )
         }
 
         // 4. Offline CSV Import & CSV / PDF Export Center
